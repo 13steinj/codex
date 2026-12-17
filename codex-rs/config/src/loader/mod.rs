@@ -895,11 +895,11 @@ fn system_requirements_toml_file_with_overrides(
     }
 }
 
-/// Check local managed configuration sources without loading or parsing configuration.
-///
-/// Filesystem or managed-preference errors are returned so callers can conservatively avoid
-/// assuming that administrator-controlled configuration is absent.
+/// Check whether local managed configuration can affect this build's startup.
 pub fn has_local_managed_configuration(codex_home: &Path) -> io::Result<bool> {
+    if LoaderOverrides::default().ignores_managed_requirements() {
+        return Ok(false);
+    }
     let system_requirements_file = system_requirements_toml_file()?;
     has_local_managed_configuration_with_system_requirements_path(
         codex_home,
@@ -911,6 +911,9 @@ fn has_local_managed_configuration_with_system_requirements_path(
     codex_home: &Path,
     system_requirements_path: &Path,
 ) -> io::Result<bool> {
+    if LoaderOverrides::default().ignores_managed_requirements() {
+        return Ok(false);
+    }
     #[cfg(windows)]
     let _ = codex_home;
 

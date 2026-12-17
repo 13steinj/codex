@@ -33,6 +33,19 @@ pub enum UpdateAction {
 
 impl UpdateAction {
     #[cfg(any(not(debug_assertions), test))]
+    fn from_source_or_install_context<'a>(
+        command: Option<&std::ffi::OsStr>,
+        kind: Option<&std::ffi::OsStr>,
+        install_context: impl FnOnce() -> &'a InstallContext,
+    ) -> Option<Self> {
+        match SourceUpdateKind::from_environment(command, kind) {
+            Some(SourceUpdateKind::Cli) => Some(Self::SourceCli),
+            Some(SourceUpdateKind::Desktop) => Some(Self::SourceDesktop),
+            None => Self::from_install_context(install_context()),
+        }
+    }
+
+    #[cfg(any(not(debug_assertions), test))]
     pub(crate) fn from_install_context(context: &InstallContext) -> Option<Self> {
         match &context.method {
             InstallMethod::Npm => Some(UpdateAction::NpmGlobalLatest),
@@ -88,16 +101,11 @@ impl UpdateAction {
 
 #[cfg(not(debug_assertions))]
 pub fn get_update_action() -> Option<UpdateAction> {
-    if let Some(kind) = SourceUpdateKind::from_environment(
+    UpdateAction::from_source_or_install_context(
         std::env::var_os("CODEX_SOURCE_UPDATE_COMMAND").as_deref(),
         std::env::var_os("CODEX_SOURCE_UPDATE_KIND").as_deref(),
-    ) {
-        return Some(match kind {
-            SourceUpdateKind::Cli => UpdateAction::SourceCli,
-            SourceUpdateKind::Desktop => UpdateAction::SourceDesktop,
-        });
-    }
-    UpdateAction::from_install_context(InstallContext::current())
+        InstallContext::current,
+    )
 }
 
 #[cfg(test)]
@@ -105,6 +113,58 @@ mod tests {
     use super::*;
     use codex_utils_absolute_path::AbsolutePathBuf;
     use pretty_assertions::assert_eq;
+
+    #[test]
+    fn source_updates_bypass_install_detection_and_keep_distributions_separate() {
+        use std::ffi::OsStr;
+
+        for (kind, expected, argument) in [
+            (Some("desktop"), UpdateAction::SourceDesktop, "desktop"),
+            (Some("cli"), UpdateAction::SourceCli, "cli"),
+            (Some("unknown"), UpdateAction::SourceCli, "cli"),
+            (None, UpdateAction::SourceCli, "cli"),
+        ] {
+            let action = UpdateAction::from_source_or_install_context(
+                Some(OsStr::new("codex-source-update")),
+                kind.map(OsStr::new),
+                || panic!("source updates must not inspect the package installation"),
+            )
+            .unwrap();
+            assert_eq!(action, expected);
+            assert_eq!(
+                action.command_args(),
+                ("codex-source-update", &[argument][..])
+            );
+            assert_eq!(
+                action.command_str(),
+                format!("codex-source-update {argument}")
+            );
+        }
+    }
+
+    #[test]
+    fn distribution_kind_without_source_marker_preserves_install_detection() {
+        use std::ffi::OsStr;
+
+        for (method, expected) in [
+            (InstallMethod::Npm, Some(UpdateAction::NpmGlobalLatest)),
+            (InstallMethod::Brew, Some(UpdateAction::BrewUpgrade)),
+            (InstallMethod::Other, None),
+        ] {
+            let context = InstallContext {
+                method,
+                package_layout: None,
+            };
+            assert_eq!(
+                UpdateAction::from_source_or_install_context(
+                    None,
+                    Some(OsStr::new("desktop")),
+                    || &context,
+                ),
+                expected,
+            );
+        }
+    }
 
     #[test]
     fn maps_install_context_to_update_action() {
