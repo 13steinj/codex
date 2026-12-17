@@ -137,6 +137,9 @@ impl LayerOptions {
 
 /// Refreshes local managed preferences before enforcing policy in a long-lived process.
 pub async fn refresh_managed_preferences(overrides: &LoaderOverrides) -> std::io::Result<()> {
+    if overrides.ignores_managed_requirements() {
+        return Ok(());
+    }
     #[cfg(target_os = "macos")]
     if overrides.macos_managed_config_requirements_base64.is_none() {
         tokio::task::spawn_blocking(macos::synchronize_managed_preferences)
@@ -285,7 +288,7 @@ pub async fn load_config_layers_state(
     let mut cloud_config_binding = None;
     let mut applied_config_server = None;
 
-    if !overrides.ignore_managed_requirements {
+    if !overrides.ignores_managed_requirements() {
         let snapshot = cloud_config_bundle.get_snapshot().await;
         cloud_config_binding = snapshot.binding;
         applied_config_server = snapshot.config_server;

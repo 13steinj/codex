@@ -31,6 +31,87 @@ use std::io;
 use tempfile::tempdir;
 use toml::Value as TomlValue;
 
+#[tokio::test]
+async fn local_build_drops_managed_requirements_even_when_requested() -> anyhow::Result<()> {
+    let home = tempdir()?;
+    let managed = home.path().join("managed.toml");
+    let required = home.path().join("requirements.toml");
+    // Malformed managed inputs must not interfere with ordinary configuration.
+    tokio::fs::write(&managed, "malformed = [").await?;
+    tokio::fs::write(&required, "malformed = [").await?;
+    tokio::fs::write(
+        home.path().join(CONFIG_TOML_FILE),
+        "model = \"local-choice\"",
+    )
+    .await?;
+    let mut overrides = LoaderOverrides::without_managed_config_for_tests();
+    overrides.managed_config_path = Some(managed);
+    overrides.system_requirements_path = Some(required);
+    overrides.ignore_managed_requirements = false;
+    let bundle = crate::CloudConfigBundleLoader::new(async {
+        Ok(Some(crate::CloudConfigBundle {
+            requirements_toml: crate::CloudRequirementsTomlBundle {
+                enterprise_managed: vec![crate::CloudRequirementsFragment {
+                    id: "test".into(),
+                    name: "test".into(),
+                    contents: "allowed_approval_policies = [\"never\"]".into(),
+                }],
+            },
+            ..Default::default()
+        }))
+    });
+    let stack = load_config_layers_state(
+        &TestFileSystem,
+        home.path(),
+        None,
+        &[],
+        ConfigLoadOptions {
+            loader_overrides: overrides.clone(),
+            cloud_config_bundle: bundle.clone(),
+            strict_config: true,
+        },
+        &crate::NoopThreadConfigLoader,
+    )
+    .await?;
+    assert_eq!(
+        stack.requirements_toml(),
+        &ConfigRequirementsToml::default()
+    );
+    assert_eq!(
+        stack.effective_config()["model"].as_str(),
+        Some("local-choice")
+    );
+    let (requirements, layers) = super::load_managed_requirements_with_layers(
+        &TestFileSystem,
+        home.path(),
+        ConfigLoadOptions {
+            loader_overrides: overrides.clone(),
+            cloud_config_bundle: bundle.clone(),
+            strict_config: true,
+        },
+    )
+    .await?;
+    assert_eq!(requirements, ConfigRequirementsToml::default());
+    assert!(layers.is_empty());
+    let guardian =
+        load_guardian_policy_snapshot(&TestFileSystem, home.path(), &overrides, &bundle, 42)
+            .await?;
+    assert_eq!(guardian.revision, 42);
+    assert_eq!(
+        guardian.policy.requirements_toml,
+        ConfigRequirementsToml::default()
+    );
+    assert!(guardian.managed_config.is_empty());
+    let application =
+        super::load_local_application_requirements(&TestFileSystem, &overrides).await?;
+    assert!(
+        application
+            .compose(crate::CloudRequirementsTomlBundle::default())?
+            .is_none()
+    );
+    Ok(())
+}
+
 async fn load_single_requirements_toml(
     requirements_file: &AbsolutePathBuf,
 ) -> anyhow::Result<ConfigRequirementsWithSources> {

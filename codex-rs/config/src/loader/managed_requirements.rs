@@ -48,7 +48,7 @@ pub async fn load_managed_requirements_with_layers(
         strict_config,
         cloud_config_bundle,
     } = options.into();
-    if overrides.ignore_managed_requirements {
+    if overrides.ignores_managed_requirements() {
         return Ok((ConfigRequirementsToml::default(), Vec::new()));
     }
 
@@ -92,7 +92,7 @@ pub async fn load_guardian_policy_snapshot(
         fs, codex_home, overrides, /*strict_config*/ false,
     )
     .await?;
-    let snapshot = if overrides.ignore_managed_requirements {
+    let snapshot = if overrides.ignores_managed_requirements() {
         CloudConfigBundleSnapshot {
             config_server: None,
             bundle: Ok(None),
@@ -260,7 +260,7 @@ async fn load_requirements_layers(
     let mut requirements_layers = Vec::new();
     let mut system_requirements_layer = None;
     let managed_preferences_requirements_layer;
-    if !overrides.ignore_managed_requirements {
+    if !overrides.ignores_managed_requirements() {
         #[cfg(target_os = "macos")]
         {
             let base_dir = AbsolutePathBuf::from_absolute_path(codex_home)?;
@@ -283,7 +283,7 @@ async fn load_requirements_layers(
         managed_preferences_requirements_layer = None;
     }
 
-    if !overrides.ignore_managed_requirements {
+    if !overrides.ignores_managed_requirements() {
         requirements_layers.extend(system_requirements_layer);
         requirements_layers.extend(bundle_requirements);
         requirements_layers.extend(requirements_layers_from_legacy_scheme(

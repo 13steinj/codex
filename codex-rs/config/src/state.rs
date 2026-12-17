@@ -86,6 +86,12 @@ pub struct LoaderOverrides {
 }
 
 impl LoaderOverrides {
+    /// This local build never applies enterprise-managed requirements.
+    /// The legacy field remains for API compatibility, but cannot enable them.
+    pub fn ignores_managed_requirements(&self) -> bool {
+        true
+    }
+
     /// Returns overrides that ignore host-managed configuration.
     ///
     /// This is intended for tests that should load only repo-controlled config fixtures.
