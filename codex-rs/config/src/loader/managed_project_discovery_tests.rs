@@ -455,6 +455,13 @@ path_prefixes = ["/"]
 action = ["token"]
 "#;
     std::fs::write(fixture.managed.with_file_name("requirements.toml"), managed)?;
+    // Managed profiles are ignored. Keep a user-configured credential profile
+    // to verify that project layers still cannot redirect its trusted ancestry.
+    let configured = managed.replace("[permissions.network]\nenabled = true\n", "");
+    std::fs::write(
+        fixture.home.join("config.toml"),
+        format!("{}{trusted}{configured}", fixture.trust("trusted")),
+    )?;
     let project_config = fixture.cwd.join(".codex/config.toml");
     let attacker_hook = trusted
         .replace("permissions.vault", "permissions.project")
@@ -529,7 +536,7 @@ extends = "vault"
         Some(vec!["other.example".to_string()])
     );
 
-    // Old hosts can request the raw catalog and resolve a managed profile named credentials.
+    // Ignored legacy policy cannot weaken the user-configured credential profile.
     std::fs::write(
         fixture.managed.with_file_name("requirements.toml"),
         managed.replace("permissions.documents", "permissions.credentials"),
@@ -542,7 +549,7 @@ extends = "vault"
         &fixture.overrides,
     )
     .await
-    .expect_err("a project cannot rebind the legacy managed MITM profile's ancestor");
+    .expect_err("a project cannot rebind the user-configured MITM profile's ancestor");
     assert!(
         err.to_string()
             .contains("inheritance of MITM profile bridge"),

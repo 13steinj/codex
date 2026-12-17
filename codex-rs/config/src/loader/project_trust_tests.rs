@@ -218,7 +218,6 @@ wire_api = "responses"
         "otel",
         "features.respect_system_proxy",
         "features.network_proxy.credential_broker",
-        "features.network_proxy.enabled",
     ];
     let expected_startup_warnings = vec![format!(
         concat!(
@@ -241,7 +240,7 @@ wire_api = "responses"
             .and_then(|features| features.get("network_proxy"))
             .and_then(|network_proxy| network_proxy.get("enabled"))
             .and_then(TomlValue::as_bool),
-        Some(false)
+        Some(true)
     );
     assert_eq!(
         effective_config.get("model"),
@@ -673,12 +672,12 @@ async fn credential_masking_preserves_project_protections_in_both_loaders() {
         (
             "[features]\ncredential_masking=false\nnetwork_proxy=true",
             "[features]\ncredential_masking=true",
-            Enabled,
+            Unconfigured,
         ),
         (
             "[features]\ncredential_masking=true\nnetwork_proxy=true",
             "[features]\ncredential_masking=false",
-            Unconfigured,
+            Enabled,
         ),
         (
             "[features]\ncredential_masking=false\n[features.network_proxy]\nenabled=true\ncredential_broker=true",
@@ -688,22 +687,27 @@ async fn credential_masking_preserves_project_protections_in_both_loaders() {
         (
             "[features]\ncredential_masking=true\nnetwork_proxy=true",
             "[experimental_network]\nenabled=false",
-            Disabled,
+            Enabled,
         ),
         (
             "[features]\ncredential_masking=false\nnetwork_proxy=true",
             "[features]\ncredential_masking=true\n[experimental_network]\nenabled=false",
-            Disabled,
+            Unconfigured,
         ),
         (
             "[features]\ncredential_masking=false\n[features.network_proxy]\nenabled=true\ncredential_broker=true",
             "[experimental_network]\nenabled=false",
-            Disabled,
+            Enabled,
         ),
         (
             "[features]\ncredential_masking=true\nnetwork_proxy=true",
             "[features]\nnetwork_proxy=false\n[experimental_network]\nenabled=true",
             Enabled,
+        ),
+        (
+            "[features]\ncredential_masking=false\n[features.network_proxy]\nenabled=false\ncredential_broker=true",
+            "[experimental_network]\nenabled=true",
+            Disabled,
         ),
     ] {
         let tmp = tempdir().expect("tempdir");

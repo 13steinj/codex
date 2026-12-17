@@ -4,7 +4,6 @@
 
 #[cfg(windows)]
 use super::DEFAULT_PROGRAM_DATA_DIR_WINDOWS;
-#[cfg(windows)]
 use super::has_local_managed_configuration_with_system_requirements_path;
 #[cfg(windows)]
 use super::windows_codex_system_dir;
@@ -121,10 +120,7 @@ invalid = ["#,
         layers.effective_config().get("model"),
         Some(&TomlValue::String("from-session".to_string()))
     );
-    assert_eq!(
-        layers.effective_config().get("review_model"),
-        Some(&TomlValue::String("from-cloud".to_string()))
-    );
+    assert!(layers.effective_config().get("review_model").is_none());
     Ok(())
 }
 
@@ -227,9 +223,8 @@ sandbox_mode = "danger-full-access"
     assert!(stack.startup_warnings().unwrap_or_default().is_empty());
 }
 
-#[cfg(windows)]
 #[test]
-fn windows_local_managed_configuration_ignores_legacy_file_but_detects_requirements() {
+fn local_managed_configuration_does_not_affect_startup() {
     let tmp = tempdir().expect("tempdir");
     let codex_home = tmp.path().join("codex-home");
     std::fs::create_dir_all(&codex_home).expect("create codex home");
@@ -249,7 +244,20 @@ fn windows_local_managed_configuration_ignores_legacy_file_but_detects_requireme
     )
     .expect("check system managed configuration");
 
-    assert_eq!((legacy_only, with_system_requirements), (false, true));
+    assert_eq!((legacy_only, with_system_requirements), (false, false));
+    assert!(!super::has_local_managed_configuration(&codex_home).unwrap());
+
+    // A non-directory ancestor would make try_exists fail. Ignored policy must
+    // not turn filesystem errors into a reason to change startup behavior.
+    let invalid_path = system_requirements_path.join("requirements.toml");
+    assert!(
+        !has_local_managed_configuration_with_system_requirements_path(
+            &invalid_path,
+            &invalid_path,
+        )
+        .unwrap()
+    );
+    assert!(!super::has_local_managed_configuration(&invalid_path).unwrap());
 }
 
 async fn load_work_profile(codex_home: &Path, base_config: &str) -> io::Result<ConfigLayerStack> {
