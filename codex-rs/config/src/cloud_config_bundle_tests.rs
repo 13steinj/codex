@@ -90,6 +90,36 @@ fn enterprise_speed_override_still_takes_precedence_over_legacy_baseline() {
 }
 
 #[tokio::test]
+async fn local_snapshot_does_not_poll_managed_loaders_or_retain_bindings() {
+    let policy = CloudConfigBundlePolicy::default();
+    let loader = CloudConfigBundleLoader::from_getter(|| async {
+        panic!("managed bundle getter must not be polled")
+    })
+    .with_ema_policy_snapshots(policy, || async {
+        panic!("managed snapshot getter must not be polled")
+    });
+    let snapshot = loader.get_snapshot().await;
+    assert_eq!(snapshot.bundle, Ok(None));
+    assert!(snapshot.binding.is_none());
+    assert!(snapshot.config_server.is_none());
+    let frozen = CloudConfigBundleLoader::from_snapshot(snapshot);
+    assert_eq!(frozen.get().await, Ok(None));
+    assert!(frozen.get_snapshot().await.binding.is_none());
+
+    let mut managed_snapshot = CloudConfigBundleSnapshot {
+        bundle: Ok(Some(CloudConfigBundle::default())),
+        binding: None,
+        config_server: None,
+    };
+    CloudConfigBundlePolicy::default().publish_snapshot(&mut managed_snapshot);
+    assert!(managed_snapshot.binding.is_some());
+    let frozen = CloudConfigBundleLoader::from_snapshot(managed_snapshot);
+    let snapshot = frozen.get_snapshot().await;
+    assert_eq!(snapshot.bundle, Ok(None));
+    assert!(snapshot.binding.is_none());
+}
+
+#[tokio::test]
 async fn shared_future_runs_once() {
     let counter = Arc::new(AtomicUsize::new(0));
     let counter_clone = Arc::clone(&counter);

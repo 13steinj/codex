@@ -52,7 +52,7 @@ invalid = ["#;
 }
 
 #[tokio::test]
-async fn returns_config_error_for_invalid_managed_config_toml() {
+async fn ignores_invalid_managed_config_toml_without_warnings() {
     let tmp = tempdir().expect("tempdir");
     let managed_path = tmp.path().join("managed_config.toml");
     let contents = r#"model = "gpt-4"
@@ -62,15 +62,11 @@ invalid = ["#;
     let overrides = LoaderOverrides::with_managed_config_path_for_tests(managed_path.clone());
 
     let cwd = AbsolutePathBuf::try_from(tmp.path()).expect("cwd");
-    let err = load_layers(tmp.path(), cwd, overrides)
+    let layers = load_layers(tmp.path(), cwd, overrides)
         .await
-        .expect_err("expected error");
+        .expect("invalid managed config should be ignored");
 
-    let config_error = config_error_from_io(&err);
-    let expected_toml_error = toml::from_str::<TomlValue>(contents).expect_err("parse error");
-    let expected_config_error =
-        config_error_from_toml(&managed_path, contents, expected_toml_error);
-    assert_eq!(config_error, &expected_config_error);
+    assert!(layers.startup_warnings().unwrap_or_default().is_empty());
 }
 
 #[test]

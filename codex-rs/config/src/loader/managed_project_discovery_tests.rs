@@ -135,18 +135,20 @@ fn assert_discovery(
         merge_toml_values(&mut local_effective, &layer.toml);
     }
     let expected_markers = TomlValue::try_from(markers)?;
+    let local_markers = local_effective
+        .get("project_root_markers")
+        .cloned()
+        .unwrap_or(TomlValue::try_from(crate::default_project_root_markers())?);
     assert_eq!(
-        (
-            effective.get("project_root_markers"),
-            local_effective.get("project_root_markers"),
-        ),
+        (effective.get("project_root_markers"), Some(&local_markers),),
         (Some(&expected_markers), Some(&expected_markers))
     );
     Ok(())
 }
 
 #[tokio::test]
-async fn managed_network_requirements_control_broker_project_discovery() -> anyhow::Result<()> {
+async fn managed_network_requirements_do_not_control_broker_project_discovery() -> anyhow::Result<()>
+{
     let mut fixture = Fixture::new()?;
     std::fs::write(
         fixture.home.join("config.toml"),
@@ -190,7 +192,7 @@ async fn managed_network_requirements_control_broker_project_discovery() -> anyh
                     .and_then(|features| features.get("shell_snapshot"))
                     .cloned()
             };
-            let expected = (!enabled).then_some(TomlValue::Boolean(false));
+            let expected = None;
             assert_eq!(
                 (
                     shell_snapshot(&canonical.effective_config()),
@@ -228,29 +230,25 @@ async fn executor_mcp_read_ignores_a_legacy_managed_credentials_profile() -> any
         mcp.config.layers[0].toml,
         toml::from_str::<TomlValue>(server)?
     );
-    assert_eq!(
-        mcp.requirements.layers[0].toml,
-        toml::from_str::<TomlValue>(requirement)?
-    );
+    assert!(mcp.requirements.layers.is_empty());
 
-    let err = crate::loader::load_managed_requirements_state(
+    let requirements = crate::loader::load_managed_requirements_state(
         &TestFileSystem,
         &fixture.home,
         fixture.overrides,
     )
-    .await
-    .expect_err("permission loading must reject the legacy managed profile");
-    assert!(err.to_string().contains("`permissions.credentials` in requirements.toml is reserved for shared credential policy; rename the managed profile"), "{err}");
+    .await?;
+    assert_eq!(requirements, crate::ConfigRequirementsToml::default());
     Ok(())
 }
 
 #[tokio::test]
-async fn project_discovery_rejects_invalid_network_requirements() -> anyhow::Result<()> {
+async fn project_discovery_ignores_invalid_managed_network_requirements() -> anyhow::Result<()> {
     let mut fixture = Fixture::new()?;
     let path = fixture._temp.path().join("requirements.toml");
     fixture.overrides.system_requirements_path = Some(path.clone());
     for table in ["network_proxy", "experimental_network"] {
-        for (nested, message) in [
+        for (nested, _message) in [
             ("http_port = 8090", "same network policy"),
             ("enabled = false", "same network policy"),
             ("review_domains = []", "same network policy"),
@@ -267,8 +265,7 @@ async fn project_discovery_rejects_invalid_network_requirements() -> anyhow::Res
                 &fixture.cwd,
                 &fixture.overrides,
             )
-            .await
-            .expect_err("executor-local discovery must reject mixed network requirements");
+            .await?;
             let canonical = load_config_layers_state(
                 &TestFileSystem,
                 &fixture.home,
@@ -277,20 +274,22 @@ async fn project_discovery_rejects_invalid_network_requirements() -> anyhow::Res
                 fixture.overrides.clone(),
                 &NoopThreadConfigLoader,
             )
-            .await
-            .expect_err("startup must reject mixed network requirements");
-            assert_eq!(local.to_string(), canonical.to_string());
-            assert!(local.to_string().contains(message), "{local}");
+            .await?;
+            assert!(local.requirements.layers.is_empty());
+            assert_eq!(
+                canonical.requirements_toml(),
+                &crate::ConfigRequirementsToml::default()
+            );
         }
     }
     Ok(())
 }
 
 #[tokio::test]
-async fn managed_project_discovery_uses_file_markers_without_changing_precedence()
+async fn managed_project_discovery_ignores_file_markers_and_preserves_session_precedence()
 -> anyhow::Result<()> {
     let fixture = Fixture::new()?;
-    for (markers, dirs) in [
+    for (markers, _dirs) in [
         (
             vec![".git"],
             vec![&fixture.repo, &fixture.project, &fixture.cwd],
@@ -304,20 +303,20 @@ async fn managed_project_discovery_uses_file_markers_without_changing_precedence
             format!("project_root_markers = {markers_toml}\nmodel = \"managed\"\n"),
         )?;
         let (canonical, local) = fixture.load().await?;
-        assert_discovery(&canonical, &local, &dirs, &markers)?;
-        let managed_source = ConfigLayerSource::LegacyManagedConfigTomlFromFile {
-            file: AbsolutePathBuf::from_absolute_path(&fixture.managed)?,
-        };
+        assert_discovery(
+            &canonical,
+            &local,
+            &[&fixture.repo, &fixture.project, &fixture.cwd],
+            &[".git"],
+        )?;
         assert_eq!(
             (
                 canonical.effective_config().get("model").cloned(),
                 &canonical.origins()["model"].name,
-                &local.config.layers.last().expect("managed layer").source,
             ),
             (
-                Some(TomlValue::String("managed".into())),
-                &managed_source,
-                &managed_source,
+                Some(TomlValue::String("session".into())),
+                &ConfigLayerSource::SessionFlags,
             )
         );
     }
@@ -366,7 +365,7 @@ async fn managed_project_discovery_ignores_incomplete_nested_git_directory() -> 
 }
 
 #[tokio::test]
-async fn managed_project_discovery_uses_managed_project_trust() -> anyhow::Result<()> {
+async fn managed_project_discovery_preserves_user_project_trust() -> anyhow::Result<()> {
     let fixture = Fixture::new()?;
     let trust_key = project_trust_key(fixture.repo.as_path());
     let user_config = fixture.home.join("config.toml");
@@ -381,14 +380,14 @@ async fn managed_project_discovery_uses_managed_project_trust() -> anyhow::Resul
         (
             fixture.trust("trusted"),
             fixture.trust("untrusted"),
-            vec![],
-            Some(untrusted_reason.as_str()),
+            vec![&fixture.repo, &fixture.project, &fixture.cwd],
+            None,
         ),
         (
             fixture.trust("untrusted"),
             fixture.trust("trusted"),
-            vec![&fixture.cwd],
-            None,
+            vec![],
+            Some(untrusted_reason.as_str()),
         ),
         (
             String::new(),
@@ -403,14 +402,14 @@ async fn managed_project_discovery_uses_managed_project_trust() -> anyhow::Resul
             format!("project_root_markers = []\n{managed}"),
         )?;
         let (canonical, local) = fixture.load().await?;
-        assert_discovery(&canonical, &local, &dirs, &[])?;
+        assert_discovery(&canonical, &local, &dirs, &[".git"])?;
         assert_eq!(
             canonical
                 .all_layers_low_to_high()
                 .filter(|layer| matches!(layer.name, ConfigLayerSource::Project { .. }))
                 .map(|layer| layer.disabled_reason.as_deref())
                 .collect::<Vec<_>>(),
-            vec![expected_reason]
+            vec![expected_reason; 3]
         );
     }
     Ok(())
@@ -606,31 +605,29 @@ action = ["redact"]
             .contains("permissions.project.network.mitm")
     );
 
-    // Even a trusted strip-only hook gates the broker on other aliases of its provider.
+    // Managed hooks must not gate project hooks on other aliases of their provider.
     let managed = strip.replace("permissions.project", "permissions.managed");
     std::fs::write(fixture.managed.with_file_name("requirements.toml"), managed)?;
     std::fs::write(&file, strip.replace("api.github.com", "github.com"))?;
-    let canonical = fixture.load().await.unwrap_err();
+    let (canonical, _) = fixture.load().await?;
     let local = load_local_config_layers_with_overrides(
         &TestFileSystem,
         &fixture.home,
         &fixture.cwd,
         &fixture.overrides,
     )
-    .await
-    .unwrap_err();
-    for message in [canonical.to_string(), local.to_string()] {
-        assert!(
-            message.contains("permissions.project.network.mitm"),
-            "{message}"
-        );
-    }
+    .await?;
+    assert!(local.requirements.layers.is_empty());
+    assert_eq!(
+        canonical.requirements_toml(),
+        &crate::ConfigRequirementsToml::default()
+    );
     Ok(())
 }
 
 #[cfg(target_os = "macos")]
 #[tokio::test]
-async fn managed_project_discovery_preserves_remapped_provider_bindings() -> anyhow::Result<()> {
+async fn managed_project_discovery_preserves_user_provider_bindings() -> anyhow::Result<()> {
     use base64::Engine;
     use base64::prelude::BASE64_STANDARD;
 
@@ -663,10 +660,8 @@ async fn managed_project_discovery_preserves_remapped_provider_bindings() -> any
     for layer in local.config.layers {
         merge_toml_values(&mut local_effective, &layer.toml);
     }
-    let mut expected: TomlValue = toml::from_str(providers)?;
-    let credentials = &mut expected["features"]["network_proxy"]["credentials"];
-    credentials["a"]["env"] = TomlValue::try_from(["B_AUTH"])?;
-    credentials["b"]["env"] = TomlValue::try_from(["A_AUTH"])?;
+    let expected: TomlValue = toml::from_str(providers)?;
+    let credentials = &expected["features"]["network_proxy"]["credentials"];
     let expected_policy: TomlValue =
         toml::from_str("[set]\nB_ENDPOINT = 'https://b.example'\nTOOL_MODE = 'project'\n")?;
     for effective in [canonical.effective_config(), local_effective] {
@@ -681,13 +676,13 @@ async fn managed_project_discovery_preserves_remapped_provider_bindings() -> any
 
 #[cfg(target_os = "macos")]
 #[tokio::test]
-async fn managed_project_discovery_mdm_overrides_file_markers() -> anyhow::Result<()> {
+async fn managed_project_discovery_ignores_mdm_and_file_markers() -> anyhow::Result<()> {
     use base64::Engine;
     use base64::prelude::BASE64_STANDARD;
 
     let mut fixture = Fixture::new()?;
     std::fs::write(&fixture.managed, "project_root_markers = [\".git\"]\n")?;
-    for (markers, dirs) in [
+    for (markers, _dirs) in [
         (vec![], vec![&fixture.cwd]),
         (vec![".company-root"], vec![&fixture.project, &fixture.cwd]),
     ] {
@@ -695,20 +690,16 @@ async fn managed_project_discovery_mdm_overrides_file_markers() -> anyhow::Resul
         fixture.overrides.managed_preferences_base64 =
             Some(BASE64_STANDARD.encode(format!("project_root_markers = {markers_toml}\n")));
         let (canonical, local) = fixture.load().await?;
-        assert_discovery(&canonical, &local, &dirs, &markers)?;
-        assert_eq!(
-            (
-                canonical
-                    .layers_high_to_low()
-                    .next()
-                    .map(|layer| &layer.name),
-                local.config.layers.last().map(|layer| &layer.source),
-            ),
-            (
-                Some(&ConfigLayerSource::LegacyManagedConfigTomlFromMdm),
-                Some(&ConfigLayerSource::LegacyManagedConfigTomlFromMdm),
-            )
-        );
+        assert_discovery(
+            &canonical,
+            &local,
+            &[&fixture.repo, &fixture.project, &fixture.cwd],
+            &[".git"],
+        )?;
+        assert!(local.config.layers.iter().all(|layer| !matches!(
+            layer.source,
+            ConfigLayerSource::LegacyManagedConfigTomlFromMdm
+        )));
     }
     Ok(())
 }

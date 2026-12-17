@@ -10,7 +10,6 @@ use crate::ConfigLoadOptions;
 use crate::ConfigRequirements;
 use crate::ConfigRequirementsToml;
 use crate::ConstraintError;
-use crate::FilesystemDenyReadPattern;
 use crate::LoaderOverrides;
 use crate::RequirementSource;
 use crate::RequirementsLayerEntry;
@@ -125,14 +124,13 @@ allowed_sandbox_modes = ["read-only", "workspace-write"]
 }
 
 #[tokio::test]
-async fn load_config_layers_includes_cloud_config_bundle() -> anyhow::Result<()> {
+async fn load_config_layers_ignores_cloud_config_bundle() -> anyhow::Result<()> {
     let tmp = tempdir()?;
     let codex_home = tmp.path().join("home");
     tokio::fs::create_dir_all(&codex_home).await?;
     let cwd = AbsolutePathBuf::from_absolute_path(tmp.path())?;
 
     let requirements = r#"allowed_approval_policies = ["never"]"#;
-    let expected: ConfigRequirementsToml = toml::from_str(requirements)?;
     let cloud_config_bundle =
         CloudConfigBundleFixture::loader_with_enterprise_requirement(requirements);
 
@@ -147,28 +145,20 @@ async fn load_config_layers_includes_cloud_config_bundle() -> anyhow::Result<()>
     )
     .await?;
 
-    assert_eq!(
-        layers.requirements_toml().allowed_approval_policies,
-        expected.allowed_approval_policies
-    );
+    assert_eq!(layers.requirements_toml().allowed_approval_policies, None);
     assert_eq!(
         layers
             .requirements()
             .approval_policy
             .can_set(&AskForApproval::OnRequest),
-        Err(ConstraintError::InvalidValue {
-            field_name: "approval_policy",
-            candidate: "OnRequest".into(),
-            allowed: "[Never]".into(),
-            requirement_source: cloud_config_bundle_requirement_source(),
-        })
+        Ok(())
     );
 
     Ok(())
 }
 
 #[tokio::test]
-async fn load_config_layers_inserts_cloud_config_between_system_and_user() -> anyhow::Result<()> {
+async fn load_config_layers_preserves_system_and_user_without_cloud_config() -> anyhow::Result<()> {
     let tmp = tempdir()?;
     let codex_home = tmp.path().join("home");
     tokio::fs::create_dir_all(&codex_home).await?;
@@ -213,7 +203,7 @@ model_provider = "cloud-provider"
     assert_eq!(table.get("model"), Some(&TomlValue::String("user".into())));
     assert_eq!(
         table.get("model_provider"),
-        Some(&TomlValue::String("cloud-provider".into()))
+        Some(&TomlValue::String("system-provider".into()))
     );
     assert_eq!(
         table.get("review_model"),
@@ -231,10 +221,6 @@ model_provider = "cloud-provider"
             ConfigLayerSource::System {
                 file: AbsolutePathBuf::from_absolute_path(&system_config_path)?,
             },
-            ConfigLayerSource::EnterpriseManaged {
-                id: "cfg_1".to_string(),
-                name: "Base config".to_string(),
-            },
             ConfigLayerSource::User {
                 file: AbsolutePathBuf::from_absolute_path(codex_home.join(CONFIG_TOML_FILE))?,
                 profile: None,
@@ -246,7 +232,7 @@ model_provider = "cloud-provider"
 }
 
 #[tokio::test]
-async fn load_config_layers_includes_cloud_hook_requirements() -> anyhow::Result<()> {
+async fn load_config_layers_ignores_cloud_hook_requirements() -> anyhow::Result<()> {
     let tmp = tempdir()?;
     let codex_home = tmp.path().join("home");
     tokio::fs::create_dir_all(&codex_home).await?;
@@ -271,7 +257,6 @@ statusMessage = "checking"
         managed_dir.display(),
         managed_dir.display()
     );
-    let expected: ConfigRequirementsToml = toml::from_str(&requirements)?;
     let cloud_config_bundle =
         CloudConfigBundleFixture::loader_with_enterprise_requirement(requirements);
 
@@ -286,22 +271,21 @@ statusMessage = "checking"
     )
     .await?;
 
-    assert_eq!(layers.requirements_toml().hooks, expected.hooks);
+    assert_eq!(layers.requirements_toml().hooks, None);
     assert_eq!(
         layers
             .requirements()
             .managed_hooks
             .as_ref()
             .map(|hooks| hooks.source.clone()),
-        Some(Some(cloud_config_bundle_requirement_source()))
+        None
     );
 
     Ok(())
 }
 
 #[tokio::test]
-async fn load_config_layers_resolves_relative_bundle_requirements_paths_against_codex_home()
--> anyhow::Result<()> {
+async fn load_config_layers_ignores_relative_bundle_requirements_paths() -> anyhow::Result<()> {
     let tmp = tempdir()?;
     let codex_home = tmp.path().join("home");
     tokio::fs::create_dir_all(&codex_home).await?;
@@ -325,28 +309,13 @@ deny_read = ["secrets/**"]
     )
     .await?;
 
-    let permissions = layers
-        .requirements_toml()
-        .permissions
-        .clone()
-        .expect("permissions requirements should load");
-    let filesystem = permissions
-        .filesystem
-        .expect("filesystem requirements should load");
-
-    assert_eq!(
-        filesystem.deny_read,
-        Some(vec![
-            FilesystemDenyReadPattern::from_input(&format!("{}/secrets/**", codex_home.display()))
-                .expect("bundle requirements path should resolve against codex_home")
-        ])
-    );
+    assert_eq!(layers.requirements_toml().permissions, None);
 
     Ok(())
 }
 
 #[tokio::test]
-async fn strict_config_rejects_unknown_cloud_config_key() {
+async fn strict_config_ignores_unknown_cloud_config_key() {
     let tmp = tempdir().expect("tempdir");
     let codex_home = tmp.path().join("home");
     tokio::fs::create_dir_all(&codex_home)
@@ -354,7 +323,7 @@ async fn strict_config_rejects_unknown_cloud_config_key() {
         .expect("create codex home");
     let cwd = AbsolutePathBuf::from_absolute_path(tmp.path()).expect("cwd");
 
-    let err = load_layers(
+    let layers = load_layers(
         &codex_home,
         cwd,
         ConfigLoadOptions {
@@ -366,17 +335,13 @@ async fn strict_config_rejects_unknown_cloud_config_key() {
         },
     )
     .await
-    .expect_err("strict config should reject unknown cloud config keys");
+    .expect("strict config should ignore managed config keys");
 
-    assert!(
-        err.to_string()
-            .contains("unknown configuration field `unknown_key`"),
-        "{err:?}"
-    );
+    assert!(layers.effective_config().get("unknown_key").is_none());
 }
 
 #[tokio::test]
-async fn load_config_layers_applies_matching_remote_sandbox_config() -> anyhow::Result<()> {
+async fn load_config_layers_ignores_matching_remote_sandbox_config() -> anyhow::Result<()> {
     let tmp = tempdir()?;
     let codex_home = tmp.path().join("home");
     tokio::fs::create_dir_all(&codex_home).await?;
@@ -402,13 +367,7 @@ async fn load_config_layers_applies_matching_remote_sandbox_config() -> anyhow::
     )
     .await?;
 
-    assert_eq!(
-        layers.requirements_toml().allowed_sandbox_modes,
-        Some(vec![
-            crate::SandboxModeRequirement::ReadOnly,
-            crate::SandboxModeRequirement::WorkspaceWrite,
-        ])
-    );
+    assert_eq!(layers.requirements_toml().allowed_sandbox_modes, None);
     assert!(
         layers
             .requirements()
@@ -421,13 +380,13 @@ async fn load_config_layers_applies_matching_remote_sandbox_config() -> anyhow::
 }
 
 #[tokio::test]
-async fn load_config_layers_fails_when_cloud_config_bundle_loader_fails() -> anyhow::Result<()> {
+async fn load_config_layers_ignores_cloud_config_bundle_loader_failure() -> anyhow::Result<()> {
     let tmp = tempdir()?;
     let codex_home = tmp.path().join("home");
     tokio::fs::create_dir_all(&codex_home).await?;
     let cwd = AbsolutePathBuf::from_absolute_path(tmp.path())?;
 
-    let err = load_layers(
+    let layers = load_layers(
         &codex_home,
         cwd,
         ConfigLoadOptions {
@@ -442,10 +401,12 @@ async fn load_config_layers_fails_when_cloud_config_bundle_loader_fails() -> any
         },
     )
     .await
-    .expect_err("cloud config bundle failure should fail closed");
+    .expect("managed loader failure must not block local config");
 
-    assert_eq!(err.kind(), std::io::ErrorKind::Other);
-    assert!(err.to_string().contains("cloud config bundle failed"));
+    assert_eq!(
+        layers.requirements_toml(),
+        &ConfigRequirementsToml::default()
+    );
 
     Ok(())
 }

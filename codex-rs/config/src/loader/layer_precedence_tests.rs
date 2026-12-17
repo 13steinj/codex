@@ -29,7 +29,7 @@ use tempfile::tempdir;
 use toml::Value as TomlValue;
 
 #[tokio::test]
-async fn merges_managed_config_layer_on_top() {
+async fn ignores_managed_config_layer_and_preserves_user_config() {
     let tmp = tempdir().expect("tempdir");
     let managed_path = tmp.path().join("managed_config.toml");
 
@@ -62,20 +62,20 @@ extra = true
     let loaded = state.effective_config();
     let table = loaded.as_table().expect("top-level table expected");
 
-    assert_eq!(table.get("foo"), Some(&TomlValue::Integer(2)));
+    assert_eq!(table.get("foo"), Some(&TomlValue::Integer(1)));
     let nested = table
         .get("nested")
         .and_then(|v| v.as_table())
         .expect("nested");
     assert_eq!(
         nested.get("value"),
-        Some(&TomlValue::String("managed_config".to_string()))
+        Some(&TomlValue::String("base".to_string()))
     );
-    assert_eq!(nested.get("extra"), Some(&TomlValue::Boolean(true)));
+    assert_eq!(nested.get("extra"), None);
 }
 
 #[tokio::test]
-async fn managed_goal_token_budget_overrides_user_config() -> anyhow::Result<()> {
+async fn managed_goal_token_budget_does_not_override_user_config() -> anyhow::Result<()> {
     let tmp = tempdir()?;
     let managed_path = tmp.path().join("managed_config.toml");
     std::fs::write(
@@ -96,7 +96,7 @@ async fn managed_goal_token_budget_overrides_user_config() -> anyhow::Result<()>
             .effective_config()
             .get("goals")
             .and_then(|goals| goals.get("max_goal_token_budget")),
-        Some(&TomlValue::Integer(5_000))
+        Some(&TomlValue::Integer(20_000))
     );
     Ok(())
 }
@@ -554,7 +554,7 @@ fn local_layer_projection_preserves_override_blockers_and_cloud_position() {
 }
 
 #[tokio::test]
-async fn local_layers_keep_raw_paths_order_and_legacy_requirements() {
+async fn local_layers_keep_raw_paths_and_order_without_managed_requirements() {
     let tmp = tempdir().expect("tempdir");
     let codex_home = tmp.path().join("codex-home");
     let project = tmp.path().join("project");
@@ -623,38 +623,14 @@ async fn local_layers_keep_raw_paths_order_and_legacy_requirements() {
             .iter()
             .map(|layer| layer.base_dir.to_path_buf())
             .collect::<Vec<_>>(),
-        vec![
-            system_dir.clone(),
-            codex_home.clone(),
-            dot_codex.clone(),
-            managed_dir.clone(),
-        ]
+        vec![system_dir.clone(), codex_home.clone(), dot_codex.clone(),]
     );
     assert_eq!(layers.config.cloud_insertion_index, 1);
-    assert_eq!(layers.requirements.cloud_insertion_index, 1);
+    assert_eq!(layers.requirements.cloud_insertion_index, 0);
+    assert!(layers.requirements.layers.is_empty());
     assert_eq!(
-        (
-            layers.config.layers[2].toml.clone(),
-            layers.config.layers[3]
-                .toml
-                .get("model_instructions_file")
-                .cloned(),
-            layers.requirements.layers[0]
-                .toml
-                .get("log_dir")
-                .cloned(),
-            layers.requirements.layers[1].toml.clone(),
-        ),
-        (
-            toml::from_str("model_instructions_file = \"./project.md\"")
-                .expect("project TOML"),
-            Some(TomlValue::String("./managed.md".into())),
-            Some(TomlValue::String("./logs".into())),
-            toml::from_str(
-                "allowed_approval_policies=[\"never\"]\nallowed_sandbox_modes=[\"read-only\",\"workspace-write\"]"
-            )
-            .expect("legacy requirements TOML"),
-        )
+        layers.config.layers[2].toml.clone(),
+        toml::from_str("model_instructions_file = \"./project.md\"").expect("project TOML"),
     );
 
     {

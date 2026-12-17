@@ -48,6 +48,11 @@ async fn local_build_drops_managed_requirements_even_when_requested() -> anyhow:
     overrides.managed_config_path = Some(managed);
     overrides.system_requirements_path = Some(required);
     overrides.ignore_managed_requirements = false;
+    overrides.macos_managed_config_requirements_base64 = Some("invalid base64!".into());
+    #[cfg(target_os = "macos")]
+    {
+        overrides.managed_preferences_base64 = Some("invalid base64!".into());
+    }
     let bundle = crate::CloudConfigBundleLoader::new(async {
         Ok(Some(crate::CloudConfigBundle {
             requirements_toml: crate::CloudRequirementsTomlBundle {
@@ -81,6 +86,18 @@ async fn local_build_drops_managed_requirements_even_when_requested() -> anyhow:
         stack.effective_config()["model"].as_str(),
         Some("local-choice")
     );
+    let local = super::local::load_local_config_layers_with_overrides(
+        &TestFileSystem,
+        home.path(),
+        &AbsolutePathBuf::from_absolute_path(home.path())?,
+        &overrides,
+    )
+    .await?;
+    assert!(local.requirements.layers.is_empty());
+    assert_eq!(local.requirements.cloud_insertion_index, 0);
+    assert!(local.config.layers.iter().any(|layer| {
+        layer.toml.get("model").and_then(TomlValue::as_str) == Some("local-choice")
+    }));
     let (requirements, layers) = super::load_managed_requirements_with_layers(
         &TestFileSystem,
         home.path(),
@@ -106,7 +123,13 @@ async fn local_build_drops_managed_requirements_even_when_requested() -> anyhow:
         super::load_local_application_requirements(&TestFileSystem, &overrides).await?;
     assert!(
         application
-            .compose(crate::CloudRequirementsTomlBundle::default())?
+            .compose(crate::CloudRequirementsTomlBundle {
+                enterprise_managed: vec![crate::CloudRequirementsFragment {
+                    id: "invalid-application".into(),
+                    name: "Invalid application".into(),
+                    contents: "[application]\nmalformed = [".into(),
+                }],
+            })?
             .is_none()
     );
     Ok(())
@@ -307,7 +330,7 @@ deny_read = ["./sensitive/**/*.txt"]
 }
 
 #[tokio::test]
-async fn managed_browser_import_denial_survives_user_and_session_config() {
+async fn managed_browser_import_denial_does_not_override_user_and_session_config() {
     let tmp = tempdir().expect("tempdir");
     let allow = "[in_app_browser]\nallow_external_browser_settings_import = true";
     let deny = "[in_app_browser]\nallow_external_browser_settings_import = false";
@@ -340,12 +363,16 @@ async fn managed_browser_import_denial_survives_user_and_session_config() {
 
     assert_eq!(
         stack.requirements_toml(),
-        &toml::from_str::<ConfigRequirementsToml>(deny).expect("expected requirement"),
+        &ConfigRequirementsToml::default(),
+    );
+    assert_eq!(
+        stack.effective_config()["in_app_browser"]["allow_external_browser_settings_import"],
+        TomlValue::Boolean(true),
     );
 }
 
 #[tokio::test]
-async fn ignoring_login_requirements_preserves_local_auth_backend_requirements() {
+async fn managed_auth_backend_requirements_are_ignored_with_remote_login_exemptions() {
     let tmp = tempdir().expect("tempdir");
     let requirements_path = tmp.path().join("requirements.toml");
     std::fs::write(
@@ -381,19 +408,19 @@ chatgpt_base_url = "https://managed.example/backend-api/"
             .cli_auth_credentials_store
             .as_ref()
             .map(|required| required.value),
-        Some(crate::types::AuthCredentialsStoreMode::Keyring)
+        None
     );
     assert_eq!(
         requirements
             .chatgpt_base_url
             .as_ref()
             .map(|required| required.value.as_str()),
-        Some("https://managed.example/backend-api/")
+        None
     );
 }
 
 #[tokio::test]
-async fn guardian_refresh_validates_fallback_after_merging_retained_layers() {
+async fn guardian_refresh_drops_managed_fallback_and_preserves_session_config() {
     let home = tempdir().unwrap();
     let pin = AbsolutePathBuf::from_absolute_path(home.path().join("models.json")).unwrap();
     let mut stack = ConfigLayerStack::new(
@@ -448,7 +475,7 @@ async fn guardian_refresh_validates_fallback_after_merging_retained_layers() {
     let before = stack.effective_config();
     let mut retained = stack.clone();
     stack.apply_guardian_policy(&snapshot);
-    assert!(stack.loaded_model_catalog_is_pinned());
+    assert!(!stack.loaded_model_catalog_is_pinned());
     retained.retain_guardian_policy_from(&stack);
     assert_eq!(retained, stack);
     assert!(
@@ -456,7 +483,7 @@ async fn guardian_refresh_validates_fallback_after_merging_retained_layers() {
             .requirements()
             .approvals_reviewer
             .can_set(&codex_protocol::config_types::ApprovalsReviewer::User)
-            .is_err()
+            .is_ok()
     );
     assert_eq!(stack.effective_config(), before);
     assert_eq!(
@@ -466,7 +493,10 @@ async fn guardian_refresh_validates_fallback_after_merging_retained_layers() {
             RequirementSource::Unknown
         ))
     );
-    assert!(stack.guardian_config().is_err());
+    assert_eq!(
+        stack.guardian_config().unwrap(),
+        crate::config_toml::AutoReviewToml::default(),
+    );
 
     let local = stack
         .clone()
