@@ -152,7 +152,7 @@ async fn user_codex_home_is_not_a_project_layer() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn managed_root_markers_control_projectless_classification() -> anyhow::Result<()> {
+async fn managed_root_markers_do_not_control_projectless_classification() -> anyhow::Result<()> {
     let mut fixture = Fixture::new()?;
     std::fs::create_dir(fixture.cwd.join(".company-root"))?;
     fixture.cwd = fixture.cwd.join("nested");
@@ -163,13 +163,9 @@ async fn managed_root_markers_control_projectless_classification() -> anyhow::Re
     )?;
     let managed = fixture.home.join("managed_config.toml");
     fixture.overrides = LoaderOverrides::with_managed_config_path_for_tests(managed.to_path_buf());
-    for (markers, expected) in [("['.company-root']", false), ("[]", true)] {
+    for markers in ["['.company-root']", "[]"] {
         std::fs::write(&managed, format!("project_root_markers = {markers}\n"))?;
-        assert_eq!(
-            fixture.load().await?.is_projectless(),
-            expected,
-            "{markers}"
-        );
+        assert_eq!(fixture.load().await?.is_projectless(), true, "{markers}");
     }
     Ok(())
 }

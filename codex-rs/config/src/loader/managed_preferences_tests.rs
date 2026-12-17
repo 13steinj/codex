@@ -5,9 +5,7 @@
 use crate::CONFIG_TOML_FILE;
 use crate::ConfigLayerSource;
 use crate::ConfigLoadOptions;
-use crate::ConstraintError;
 use crate::LoaderOverrides;
-use crate::RequirementSource;
 use crate::loader::test_support::load_layers;
 use crate::test_support::CloudConfigBundleFixture;
 use codex_protocol::models::PermissionProfile;
@@ -18,7 +16,7 @@ use tempfile::tempdir;
 use toml::Value as TomlValue;
 
 #[tokio::test]
-async fn managed_preferences_take_highest_precedence() {
+async fn managed_preferences_do_not_override_user_config() {
     use base64::Engine;
 
     let tmp = tempdir().expect("tempdir");
@@ -61,25 +59,20 @@ flag = false
         .expect("nested table");
     assert_eq!(
         nested.get("value"),
-        Some(&TomlValue::String("managed".to_string()))
+        Some(&TomlValue::String("base".to_string()))
     );
-    assert_eq!(nested.get("flag"), Some(&TomlValue::Boolean(false)));
-    let mdm_layer = state
-        .layers_high_to_low()
-        .find(|layer| {
-            matches!(
-                layer.name,
-                ConfigLayerSource::LegacyManagedConfigTomlFromMdm
-            )
-        })
-        .expect("mdm layer");
-    let raw = mdm_layer.raw_toml().expect("preserved mdm toml");
-    assert!(raw.contains("# managed profile"));
-    assert!(raw.contains("value = \"managed\""));
+    assert_eq!(nested.get("flag"), None);
+    let mdm_layer = state.layers_high_to_low().find(|layer| {
+        matches!(
+            layer.name,
+            ConfigLayerSource::LegacyManagedConfigTomlFromMdm
+        )
+    });
+    assert!(mdm_layer.is_none());
 }
 
 #[tokio::test]
-async fn managed_preferences_requirements_are_applied() -> anyhow::Result<()> {
+async fn managed_preferences_requirements_are_ignored() -> anyhow::Result<()> {
     use base64::Engine;
 
     let tmp = tempdir()?;
@@ -103,34 +96,28 @@ allowed_sandbox_modes = ["read-only"]
     )
     .await?;
 
-    assert_eq!(
-        state.requirements().approval_policy.value(),
-        AskForApproval::Never
-    );
-    assert_eq!(
-        state.requirements().permission_profile.get(),
-        &PermissionProfile::read_only()
-    );
+    assert_eq!(state.requirements_toml().allowed_approval_policies, None);
+    assert_eq!(state.requirements_toml().allowed_sandbox_modes, None);
     assert!(
         state
             .requirements()
             .approval_policy
             .can_set(&AskForApproval::OnRequest)
-            .is_err()
+            .is_ok()
     );
     assert!(
         state
             .requirements()
             .permission_profile
             .can_set(&PermissionProfile::workspace_write())
-            .is_err()
+            .is_ok()
     );
 
     Ok(())
 }
 
 #[tokio::test]
-async fn managed_preferences_requirements_resolve_paths_against_codex_home() -> anyhow::Result<()> {
+async fn managed_preferences_requirements_do_not_supply_paths() -> anyhow::Result<()> {
     use base64::Engine;
 
     let tmp = tempdir()?;
@@ -156,27 +143,17 @@ model_catalog_json = "models.json"
         loader_overrides,
     )
     .await?;
-    let expected_log_dir = AbsolutePathBuf::resolve_path_against_base("~/.codex/logs", &codex_home);
     let requirements = layers.requirements_toml();
 
-    assert_eq!(
-        requirements.sqlite_home.as_deref(),
-        Some(codex_home.join("state").as_path())
-    );
-    assert_eq!(
-        requirements.log_dir.as_deref(),
-        Some(expected_log_dir.as_path())
-    );
-    assert_eq!(
-        requirements.model_catalog_json.as_deref(),
-        Some(codex_home.join("models.json").as_path())
-    );
+    assert_eq!(requirements.sqlite_home.as_deref(), None);
+    assert_eq!(requirements.log_dir.as_deref(), None);
+    assert_eq!(requirements.model_catalog_json.as_deref(), None);
 
     Ok(())
 }
 
 #[tokio::test]
-async fn managed_preferences_requirements_take_precedence() -> anyhow::Result<()> {
+async fn managed_preferences_and_legacy_requirements_are_ignored() -> anyhow::Result<()> {
     use base64::Engine;
 
     let tmp = tempdir()?;
@@ -206,23 +183,20 @@ allowed_approval_policies = ["never"]
     )
     .await?;
 
-    assert_eq!(
-        state.requirements().approval_policy.value(),
-        AskForApproval::Never
-    );
+    assert_eq!(state.requirements_toml().allowed_approval_policies, None);
     assert!(
         state
             .requirements()
             .approval_policy
             .can_set(&AskForApproval::OnRequest)
-            .is_err()
+            .is_ok()
     );
 
     Ok(())
 }
 
 #[tokio::test]
-async fn mdm_requirements_take_precedence_over_cloud_config_bundle() -> anyhow::Result<()> {
+async fn mdm_and_cloud_requirements_are_both_ignored() -> anyhow::Result<()> {
     use base64::Engine;
 
     let tmp = tempdir()?;
@@ -248,24 +222,13 @@ allowed_approval_policies = ["on-request"]
     )
     .await?;
 
-    assert_eq!(
-        state.requirements().approval_policy.value(),
-        AskForApproval::OnRequest
-    );
+    assert_eq!(state.requirements_toml().allowed_approval_policies, None);
     assert_eq!(
         state
             .requirements()
             .approval_policy
             .can_set(&AskForApproval::Never),
-        Err(ConstraintError::InvalidValue {
-            field_name: "approval_policy",
-            candidate: "Never".into(),
-            allowed: "[OnRequest]".into(),
-            requirement_source: RequirementSource::MdmManagedPreferences {
-                domain: "com.openai.codex".to_string(),
-                key: "requirements_toml_base64".to_string(),
-            },
-        })
+        Ok(())
     );
 
     Ok(())

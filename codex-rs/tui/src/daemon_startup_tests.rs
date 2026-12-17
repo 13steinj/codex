@@ -6,6 +6,26 @@ use pretty_assertions::assert_eq;
 use tempfile::TempDir;
 
 #[test]
+fn ignored_managed_policy_does_not_disable_default_daemon_startup() {
+    for ignore_managed_requirements in [false, true] {
+        let mut overrides = LoaderOverrides {
+            ignore_managed_requirements,
+            ..Default::default()
+        };
+        assert!(loader_overrides_are_default(&overrides));
+        assert_eq!(
+            daemon_startup::config_exclusion(&[], &overrides, false, false),
+            None,
+        );
+        overrides.ignore_user_config = true;
+        assert_eq!(
+            daemon_startup::config_exclusion(&[], &overrides, false, false),
+            Some("custom configuration loader"),
+        );
+    }
+}
+
+#[test]
 fn feature_overrides_allow_daemon_without_allowing_arbitrary_config() {
     for (raw, eligible) in [
         ("features.app_server_websocket_compression=true", true),

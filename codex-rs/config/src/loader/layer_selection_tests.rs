@@ -182,7 +182,7 @@ fn windows_system_config_toml_file_uses_expected_suffix() {
 
 #[cfg(windows)]
 #[tokio::test]
-async fn default_windows_managed_config_is_ignored_with_warning() {
+async fn default_windows_managed_config_is_ignored_without_warning() {
     let tmp = tempdir().expect("tempdir");
     let codex_home = tmp.path().join("codex-home");
     std::fs::create_dir_all(&codex_home).expect("create codex home");
@@ -224,11 +224,7 @@ sandbox_mode = "danger-full-access"
         &layer.name,
         ConfigLayerSource::LegacyManagedConfigTomlFromFile { .. }
     )));
-    let expected_warnings = vec![format!(
-        "Ignoring deprecated managed config file at {}; CODEX_HOME/managed_config.toml is no longer supported on Windows. Use %ProgramData%\\OpenAI\\Codex\\requirements.toml for enforced settings or config.toml for defaults.",
-        managed_config_path.display()
-    )];
-    assert_eq!(stack.startup_warnings(), Some(expected_warnings.as_slice()));
+    assert!(stack.startup_warnings().unwrap_or_default().is_empty());
 }
 
 #[cfg(windows)]

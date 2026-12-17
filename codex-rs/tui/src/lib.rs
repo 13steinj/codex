@@ -227,6 +227,7 @@ mod sidebar_tab_strip;
 mod skills_helpers;
 mod slash_command;
 mod slash_command_settings;
+mod source_update;
 mod startup_draft;
 mod startup_hooks_review;
 mod startup_orchestration;
@@ -1157,7 +1158,6 @@ fn loader_overrides_are_default(loader_overrides: &LoaderOverrides) -> bool {
         && loader_overrides.managed_config_path.is_none()
         && loader_overrides.system_config_path.is_none()
         && loader_overrides.system_requirements_path.is_none()
-        && !loader_overrides.ignores_managed_requirements()
         && !loader_overrides.ignore_user_config
         && !loader_overrides.ignore_user_and_project_exec_policy_rules
         && loader_overrides

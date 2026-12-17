@@ -1,3 +1,4 @@
+use crate::source_update::SourceUpdateKind;
 #[cfg(any(not(debug_assertions), test))]
 use codex_install_context::InstallContext;
 #[cfg(any(not(debug_assertions), test))]
@@ -50,8 +51,8 @@ impl UpdateAction {
     /// Returns the list of command-line arguments for invoking the update.
     pub fn command_args(self) -> (&'static str, &'static [&'static str]) {
         match self {
-            UpdateAction::SourceCli => ("codex-source-update", &["cli"]),
-            UpdateAction::SourceDesktop => ("codex-source-update", &["desktop"]),
+            UpdateAction::SourceCli => SourceUpdateKind::Cli.command_args(),
+            UpdateAction::SourceDesktop => SourceUpdateKind::Desktop.command_args(),
             UpdateAction::Daemon(source) => ("codex", source.command_args()),
             UpdateAction::NpmGlobalLatest => ("npm", &["install", "-g", "@openai/codex"]),
             UpdateAction::BunGlobalLatest => ("bun", &["install", "-g", "@openai/codex"]),
@@ -87,14 +88,14 @@ impl UpdateAction {
 
 #[cfg(not(debug_assertions))]
 pub fn get_update_action() -> Option<UpdateAction> {
-    if std::env::var_os("CODEX_SOURCE_UPDATE_COMMAND").is_some() {
-        return Some(
-            if std::env::var("CODEX_SOURCE_UPDATE_KIND").as_deref() == Ok("desktop") {
-                UpdateAction::SourceDesktop
-            } else {
-                UpdateAction::SourceCli
-            },
-        );
+    if let Some(kind) = SourceUpdateKind::from_environment(
+        std::env::var_os("CODEX_SOURCE_UPDATE_COMMAND").as_deref(),
+        std::env::var_os("CODEX_SOURCE_UPDATE_KIND").as_deref(),
+    ) {
+        return Some(match kind {
+            SourceUpdateKind::Cli => UpdateAction::SourceCli,
+            SourceUpdateKind::Desktop => UpdateAction::SourceDesktop,
+        });
     }
     UpdateAction::from_install_context(InstallContext::current())
 }
