@@ -1157,7 +1157,7 @@ fn loader_overrides_are_default(loader_overrides: &LoaderOverrides) -> bool {
         && loader_overrides.managed_config_path.is_none()
         && loader_overrides.system_config_path.is_none()
         && loader_overrides.system_requirements_path.is_none()
-        && !loader_overrides.ignore_managed_requirements
+        && !loader_overrides.ignores_managed_requirements()
         && !loader_overrides.ignore_user_config
         && !loader_overrides.ignore_user_and_project_exec_policy_rules
         && loader_overrides
