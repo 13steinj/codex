@@ -8,6 +8,10 @@ use codex_install_context::StandalonePlatform;
 /// Update action the CLI should perform after the TUI exits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpdateAction {
+    /// Rebuild the independently installed CLI from its release plus local patches.
+    SourceCli,
+    /// Rebuild the desktop distribution and its bundled CLI from local patches.
+    SourceDesktop,
     /// Replace the local daemon after restoring the terminal.
     Daemon(DaemonUpdateSource),
     /// Update via `npm install -g @openai/codex@latest`.
@@ -46,6 +50,8 @@ impl UpdateAction {
     /// Returns the list of command-line arguments for invoking the update.
     pub fn command_args(self) -> (&'static str, &'static [&'static str]) {
         match self {
+            UpdateAction::SourceCli => ("codex-source-update", &["cli"]),
+            UpdateAction::SourceDesktop => ("codex-source-update", &["desktop"]),
             UpdateAction::Daemon(source) => ("codex", source.command_args()),
             UpdateAction::NpmGlobalLatest => ("npm", &["install", "-g", "@openai/codex"]),
             UpdateAction::BunGlobalLatest => ("bun", &["install", "-g", "@openai/codex"]),
@@ -81,6 +87,15 @@ impl UpdateAction {
 
 #[cfg(not(debug_assertions))]
 pub fn get_update_action() -> Option<UpdateAction> {
+    if std::env::var_os("CODEX_SOURCE_UPDATE_COMMAND").is_some() {
+        return Some(
+            if std::env::var("CODEX_SOURCE_UPDATE_KIND").as_deref() == Ok("desktop") {
+                UpdateAction::SourceDesktop
+            } else {
+                UpdateAction::SourceCli
+            },
+        );
+    }
     UpdateAction::from_install_context(InstallContext::current())
 }
 
