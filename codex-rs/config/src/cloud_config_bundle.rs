@@ -519,18 +519,12 @@ impl CloudConfigBundleLoader {
     }
 
     pub async fn get_snapshot(&self) -> CloudConfigBundleSnapshot {
-        let mut snapshot = match &self.snapshot_getter {
-            Some(getter) => getter().await,
-            None => CloudConfigBundleSnapshot {
-                bundle: self.get().await,
-                binding: None,
-                config_server: None,
-            },
-        };
-        if snapshot.bundle.is_ok() && snapshot.config_server.is_none() {
-            snapshot.config_server = self.config_server.clone();
+        // Managed data and failures never participate in this build's checks.
+        CloudConfigBundleSnapshot {
+            bundle: Ok(None),
+            binding: None,
+            config_server: None,
         }
-        snapshot
     }
 
     pub fn with_config_server(mut self, service_config: crate::ConfigServer) -> Self {

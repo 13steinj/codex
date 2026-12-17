@@ -47,6 +47,13 @@ pub(super) async fn load_config_layers_internal(
     overrides: &LoaderOverrides,
     strict_config: bool,
 ) -> io::Result<LoadedConfigLayers> {
+    if overrides.ignores_managed_requirements() {
+        return Ok(LoadedConfigLayers {
+            managed_config: None,
+            managed_config_from_mdm: None,
+            startup_warnings: Vec::new(),
+        });
+    }
     #[cfg(target_os = "macos")]
     let LoaderOverrides {
         managed_config_path,

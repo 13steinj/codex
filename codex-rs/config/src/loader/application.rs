@@ -43,7 +43,7 @@ pub async fn load_local_application_requirements(
     fs: &dyn ExecutorFileSystem,
     overrides: &LoaderOverrides,
 ) -> io::Result<LocalApplicationRequirements> {
-    if overrides.ignore_managed_requirements {
+    if overrides.ignores_managed_requirements() {
         return Ok(LocalApplicationRequirements {
             ignore_managed: true,
             ..Default::default()
