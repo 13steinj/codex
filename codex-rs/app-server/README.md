@@ -677,6 +677,19 @@ error's `data` contains `modelProviderNotConfigured` for a missing provider or
 to display history when input is blocked. A resume request that explicitly selects a
 different provider cannot change the thread's saved provider.
 
+Use `thread/provider/update` to migrate an existing idle chat explicitly. Send
+`{"threadId":"...","modelProvider":"my_gateway","model":"destination-model"}`;
+`model` may be omitted to select a suitable model from the destination catalog.
+The operation validates authentication and model availability before publication,
+retains the thread ID, conversation, tools and thread-owned settings, and leaves
+the default for new chats unchanged. Busy threads are rejected without mutation.
+Successful switches emit `thread/settings/updated` and persist the effective route.
+Private reasoning is discarded; provider-only compressed history is recovered
+from readable saved records, or the switch is rejected if recovery is unavailable.
+Clients can continue sending turns through the same running app-server connection.
+The terminal exposes this operation through `/provider`; desktop clients may use
+the shared API even before their UI offers a picker.
+
 ## Managed network requirements
 
 In `requirements.toml`, put shared network constraints directly in `[permissions.network]`,

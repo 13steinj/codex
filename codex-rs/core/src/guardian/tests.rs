@@ -1960,7 +1960,7 @@ async fn guardian_reuses_prompt_cache_key_and_appends_prior_reviews() -> anyhow:
     let (mut session, mut turn) = guardian_test_session_and_turn(&server).await;
     let mut reviewer_model = session
         .services
-        .models_manager
+        .models_manager()
         .get_model_info("codex-auto-review", &turn.config.to_models_manager_config())
         .await;
     reviewer_model.comp_hash = Some("test-checkpoint".to_owned());

@@ -1362,7 +1362,7 @@ impl Session {
         // An auth refresh may change allowed settings; finish it before capturing this turn.
         if let Some(http_client_factory) = refresh_client {
             self.services
-                .models_manager
+                .models_manager()
                 .refresh_after_auth_change(http_client_factory)
                 .await;
         }
@@ -1472,7 +1472,7 @@ impl Session {
         let model_info = session_configuration
             .step_settings
             .resolve_model_info(
-                self.services.models_manager.as_ref(),
+                self.services.models_manager().as_ref(),
                 &session_configuration.model_info_overrides,
             )
             .await;
@@ -1582,7 +1582,7 @@ impl Session {
             multi_agent_version,
             per_turn_config,
             step_settings,
-            &self.services.models_manager,
+            &self.services.models_manager(),
             self.services
                 .network_proxy
                 .load_full()

@@ -5464,6 +5464,29 @@
       ],
       "type": "object"
     },
+    "ThreadProviderUpdateParams": {
+      "description": "Move an existing idle chat to a configured provider, retaining its identity and conversation.",
+      "properties": {
+        "model": {
+          "description": "Omission selects a suitable model from the destination provider's catalog.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "modelProvider": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "modelProvider",
+        "threadId"
+      ],
+      "type": "object"
+    },
     "ThreadReadParams": {
       "properties": {
         "includeTurns": {
@@ -7170,6 +7193,30 @@
         "params"
       ],
       "title": "Thread/section/moveRequest",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "thread/provider/update"
+          ],
+          "title": "Thread/provider/updateRequestMethod",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ThreadProviderUpdateParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "title": "Thread/provider/updateRequest",
       "type": "object"
     },
     {

@@ -717,7 +717,7 @@ impl Session {
     ) -> ThreadConfigSnapshot {
         let mut snapshot = configuration.thread_config_snapshot(environments);
         let model_info = Box::pin(configuration.step_settings.resolve_model_info(
-            self.services.models_manager.as_ref(),
+            self.services.models_manager().as_ref(),
             &configuration.model_info_overrides,
         ))
         .await;
@@ -2126,6 +2126,8 @@ impl Session {
                 ThreadTraceContext::disabled()
             });
             let services = SessionServices {
+                provider_runtime: Default::default(),
+                provider_changed: Default::default(),
                 // Start with an empty connection set. The initialized set is
                 // published after SessionConfigured so MCP events follow it.
                 mcp_runtime,

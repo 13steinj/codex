@@ -1752,12 +1752,12 @@ async fn prepare_realtime_start(
         ));
     }
     sess.services
-        .model_client
+        .model_client()
         .validate_required_cyber_access_program(/*programs*/ None)?;
     let provider = sess.provider().await;
     let auth_manager = sess
         .services
-        .model_client
+        .model_client()
         .auth_manager()
         .unwrap_or_else(|| Arc::clone(&sess.services.auth_manager));
     let config = sess.get_config().await;
@@ -2189,7 +2189,7 @@ async fn handle_start_inner(
         codex_response_handoff_channel_prefixes,
         realtime_call_api_provider,
         session_config,
-        model_client: sess.services.model_client.clone(),
+        model_client: sess.services.model_client().clone(),
         sdp,
         existing_call_id,
     };

@@ -3702,7 +3702,7 @@ async fn new_uses_active_provider_for_model_refresh(with_cache: bool) {
             .thread
             .session
             .services
-            .models_manager
+            .models_manager()
             .get_model_info(
                 "remote-search-model",
                 &thread_config.to_models_manager_config(),
@@ -3758,7 +3758,7 @@ async fn new_uses_active_provider_for_model_refresh(with_cache: bool) {
         .await
         .expect("start legacy thread");
     assert!(Arc::ptr_eq(
-        &legacy.thread.session.services.models_manager,
+        &legacy.thread.session.services.models_manager(),
         &manager.get_models_manager()
     ));
 }

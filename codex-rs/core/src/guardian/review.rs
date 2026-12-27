@@ -156,7 +156,7 @@ pub(super) async fn guardian_review_session_config(
     };
     let managed_reviewer = super::reviewer_config::managed_reviewer(
         context,
-        session.services.models_manager.as_ref(),
+        session.services.models_manager().as_ref(),
         &guardian_model_info,
     );
     // A refresh can change the template and threshold without changing the reviewer slug.

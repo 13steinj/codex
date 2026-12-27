@@ -256,7 +256,7 @@ pub(crate) async fn finalize(
     let metadata = session
         .responses_metadata(step, CodexResponsesRequestKind::Turn)
         .await;
-    let mut request = session.services.model_client.build_responses_request(
+    let mut request = session.services.model_client().build_responses_request(
         &prompt,
         model,
         /*effort*/ None,

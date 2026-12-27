@@ -472,6 +472,15 @@ impl ChatWidget {
                 self.open_model_popup();
                 self.defer_input_until_settings_applied();
             }
+            SlashCommand::Provider => {
+                if self.thread_id().is_none() {
+                    self.add_error_message("Start a chat before choosing its provider. Use /config to set the default for new chats.".into());
+                } else {
+                    let (view, event) = crate::app::provider::loading();
+                    self.show_selection_view(view);
+                    self.app_event_tx.send(AppEvent::Provider(event));
+                }
+            }
             SlashCommand::Presets => {
                 self.open_quick_dial_menu();
             }
@@ -1499,6 +1508,7 @@ impl ChatWidget {
             | SlashCommand::Compact
             | SlashCommand::Review
             | SlashCommand::Model
+            | SlashCommand::Provider
             | SlashCommand::Presets
             | SlashCommand::Plan
             | SlashCommand::Goal

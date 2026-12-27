@@ -328,6 +328,39 @@ impl TurnRequestProcessor {
             .map(|response| Some(response.into()))
     }
 
+    pub(crate) async fn thread_provider_update(
+        &self,
+        request_id: &ConnectionRequestId,
+        params: codex_app_server_protocol::ThreadProviderUpdateParams,
+    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
+        let (_, thread) = self.load_thread(&params.thread_id).await?;
+        self.ensure_direct_input_allowed(request_id, thread.as_ref())
+            .await?;
+        let current = thread.config().await;
+        let destination = self
+            .config_manager
+            .load_for_cwd(
+                None,
+                codex_core::config::ConfigOverrides {
+                    model_provider: Some(params.model_provider),
+                    ..Default::default()
+                },
+                Some(current.cwd.to_path_buf()),
+            )
+            .await
+            .map_err(|error| config_load_error(&error))?;
+        thread
+            .switch_model_provider(destination, params.model)
+            .await
+            .map_err(|error| match error.details() {
+                CodexErrorDetails::InvalidRequest(message) => invalid_request(message.clone()),
+                _ => invalid_request(format!("Could not switch this chat's provider: {error}")),
+            })?;
+        Ok(Some(
+            codex_app_server_protocol::ThreadProviderUpdateResponse {}.into(),
+        ))
+    }
+
     pub(crate) async fn thread_environment_attach(
         &self,
         request_id: &ConnectionRequestId,

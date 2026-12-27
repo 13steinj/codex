@@ -72,7 +72,7 @@ impl SamplingRequest {
         {
             session
                 .services
-                .model_client
+                .model_client()
                 .retry_websocket_at_request_start();
         }
         let sampling_turn = match self.kind {

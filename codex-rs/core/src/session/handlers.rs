@@ -706,7 +706,7 @@ pub(super) async fn submission_loop(
     // Session shutdown and tree shutdown both use the existing teardown handler.
     let mut shutdown_received = false;
     let mut admission_updates = sess.services.extensions.turn_start_admission_updates();
-    let mut catalog_updates = sess.services.models_manager.model_catalog_updates();
+    let mut catalog_updates = sess.services.models_manager().model_catalog_updates();
     if let Some(updates) = &mut catalog_updates {
         // A resumed chat must also consume a catalog fetched before it was opened.
         updates.mark_changed();
@@ -755,6 +755,10 @@ pub(super) async fn submission_loop(
                 } else {
                     super::model_catalog_settings::apply(&sess).await;
                 }
+                continue;
+            }
+            _ = sess.services.provider_changed.notified() => {
+                catalog_updates = sess.services.models_manager().model_catalog_updates();
                 continue;
             }
             sub = submissions.next() => match sub {

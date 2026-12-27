@@ -97,6 +97,10 @@ impl ChatWidget {
             // A menu or reset request from the previous provider may no longer apply.
             self.clear_pending_rate_limit_reset_requests();
             self.config.model_provider_id = provider.to_owned();
+            if let Some(info) = self.config.model_providers.get(provider) {
+                self.config.model_provider = info.clone();
+            }
+            self.provider_usage_unavailable_for = None;
         }
         self.sync_usage_command_enabled();
         if self.thread_params_mode == crate::ThreadParamsMode::Cloud

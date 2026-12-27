@@ -1,5 +1,6 @@
 ---
 source: tui/src/app/provider_tests.rs
+assertion_line: 328
 expression: "render_bottom_popup(&app.chat_widget, 100)"
 ---
   Model providers
@@ -8,7 +9,11 @@ expression: "render_bottom_popup(&app.chat_widget, 100)"
 
 › 1. ● Example Gateway                    gateway
   2. ○ OpenAI                             openai
-  3. Create a custom provider or gateway
+  3. Use Example Gateway for this chat    Keep this conversation. Codex chooses a suitable model and
+                                          resets provider-specific model settings.
+  4. Use OpenAI for this chat             Keep this conversation. Codex chooses a suitable model and
+                                          resets provider-specific model settings.
+  5. Create a custom provider or gateway
 
   New chats now use Example Gateway.
   enter details · esc back
