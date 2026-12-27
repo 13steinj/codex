@@ -1,0 +1,57 @@
+{
+  "cache": "/home/you/.cache/codex-source-updater",
+  "state": "/home/you/.local/state/codex-source-updater",
+  "command": "/home/you/.local/bin/codex-source-update",
+  "environment_file": "/home/you/.config/codex-source-update/environment",
+  "codex": {
+    "repository": "/home/you/src/github.com/openai/codex",
+    "url": "https://github.com/openai/codex.git",
+    "target_dir": "/home/you/src/github.com/openai/codex/codex-rs/target",
+    "patches": [
+      {
+        "ref": "patches/0.180.0/ignore-enterprise",
+        "base": "rust-v0.180.0"
+      },
+      {
+        "ref": "patches/0.180.0/source-updates",
+        "base": "rust-v0.180.0"
+      },
+      {
+        "ref": "patches/0.180.0/compat",
+        "base": "rust-v0.180.0"
+      },
+      {
+        "ref": "patches/0.180.0/live-provider",
+        "base": "rust-v0.180.0"
+      },
+      {
+        "ref": "patches/0.180.0/source-daemon",
+        "base": "rust-v0.180.0"
+      }
+    ],
+    "bundles": [
+      "/home/you/.local/lib/codex-source-update/core.bundle"
+    ],
+    "legacy_native_fingerprint": "8dfef2e05547db485bc6"
+  },
+  "cli": {
+    "install_root": "/home/you/.local/share/codex-source-cli",
+    "launcher": "/home/you/.local/bin/codex"
+  },
+  "desktop": {
+    "repository": "/home/you/src/github.com/ilysenko/codex-desktop-linux",
+    "url": "https://github.com/ilysenko/codex-desktop-linux.git",
+    "upstream_ref": "origin/main",
+    "patches": [
+      {
+        "ref": "patches/0.180.0/desktop-wrapper",
+        "base": "52c01e85ed062a1faa7a0a232a64f3baebf09263"
+      }
+    ],
+    "bundles": [
+      "/home/you/.local/lib/codex-source-update/wrapper.bundle"
+    ],
+    "feature_config": "/home/you/.config/codex-source-update/features.json",
+    "all_optional_features": true
+  }
+}
