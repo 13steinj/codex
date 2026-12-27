@@ -60,6 +60,89 @@ async fn probe_inner(socket_path: &Path) -> Result<ProbeInfo> {
     })
 }
 
+/// Read every loaded thread, including agents, before a source replacement.
+/// Failure is not evidence of idleness: callers must leave the daemon running.
+pub(crate) async fn has_active_turns(socket_path: &Path) -> Result<bool> {
+    timeout(CONTROL_SOCKET_RESPONSE_TIMEOUT, async {
+        let mut websocket = connect(socket_path).await?;
+        initialize(&mut websocket, false).await?;
+        send_message(
+            &mut websocket,
+            &JSONRPCMessage::Notification(JSONRPCNotification {
+                method: "initialized".to_string(),
+                params: None,
+            }),
+        )
+        .await?;
+        let mut id = 2;
+        let mut cursor = None;
+        loop {
+            let page = control_request(
+                &mut websocket,
+                id,
+                "thread/loaded/list",
+                serde_json::json!({ "cursor": cursor }),
+            )
+            .await?;
+            id += 1;
+            let page: codex_app_server_protocol::ThreadLoadedListResponse =
+                serde_json::from_value(page)?;
+            for thread in page.data {
+                let result = control_request(
+                    &mut websocket,
+                    id,
+                    "thread/read",
+                    serde_json::json!({ "threadId": thread, "includeTurns": false }),
+                )
+                .await?;
+                id += 1;
+                let status: codex_app_server_protocol::ThreadStatus =
+                    serde_json::from_value(result["thread"]["status"].clone())?;
+                if matches!(
+                    status,
+                    codex_app_server_protocol::ThreadStatus::Active { .. }
+                ) {
+                    return Ok(true);
+                }
+            }
+            cursor = page.next_cursor;
+            if cursor.is_none() {
+                return Ok(false);
+            }
+        }
+    })
+    .await
+    .context("timed out checking active daemon turns")?
+}
+
+async fn control_request(
+    websocket: &mut WebSocketStream<UnixStream>,
+    id: i64,
+    method: &str,
+    params: serde_json::Value,
+) -> Result<serde_json::Value> {
+    let id = RequestId::Integer(id);
+    send_message(
+        websocket,
+        &JSONRPCMessage::Request(JSONRPCRequest {
+            id: id.clone(),
+            method: method.to_string(),
+            params: Some(params),
+            trace: None,
+        }),
+    )
+    .await?;
+    loop {
+        match read_message(websocket).await? {
+            JSONRPCMessage::Response(response) if response.id == id => return Ok(response.result),
+            JSONRPCMessage::Error(error) if error.id == id => {
+                anyhow::bail!("daemon cannot verify idle threads: {}", error.error.message)
+            }
+            _ => {}
+        }
+    }
+}
+
 pub(crate) async fn connect(socket_path: &Path) -> Result<WebSocketStream<UnixStream>> {
     connect_at(socket_path, "ws://localhost/").await
 }

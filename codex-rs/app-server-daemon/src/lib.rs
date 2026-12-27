@@ -22,6 +22,7 @@ pub use prepare_install::InstallRequest;
 pub use prepare_install::update_from_cli;
 mod remote_control_client;
 mod settings;
+mod source_update;
 pub mod telemetry;
 mod thread_recovery;
 mod update_loop;
@@ -244,6 +245,14 @@ enum RestartDecision {
 }
 
 pub async fn run(command: LifecycleCommand) -> Result<LifecycleOutput> {
+    // Read-only capability handshake for source bundles. Older binaries only
+    // perform their ordinary version probe; they never start an updater here.
+    if command == LifecycleCommand::Version
+        && std::env::var_os("CODEX_SOURCE_DAEMON_PROBE").as_deref()
+            == Some(std::ffi::OsStr::new("1"))
+    {
+        anyhow::bail!("CODEX_SOURCE_DAEMON_CAPABILITY=1");
+    }
     ensure_supported_platform()?;
     #[cfg(windows)]
     if matches!(
@@ -370,6 +379,7 @@ struct Daemon {
 
 impl Daemon {
     fn from_environment() -> Result<Self> {
+        source_update::SourceUpdate::from_environment()?;
         let codex_home = find_codex_home().context("failed to resolve CODEX_HOME")?;
         let socket_path = app_server_control_socket_path(codex_home.as_path())?
             .as_path()
@@ -466,6 +476,38 @@ impl Daemon {
             .load_settings()
             .await
             .map_err(StartError::at("load_settings"))?;
+        if let Some(source) = source_update::SourceUpdate::from_environment()
+            .map_err(StartError::at("source_environment"))?
+        {
+            self.stop_obsolete_source_updaters(&settings)
+                .await
+                .map_err(StartError::at("source_updater"))?;
+            source
+                .prepare(self)
+                .await
+                .map_err(StartError::at("source_install"))?;
+            let backend = self
+                .running_backend_instance(&settings)
+                .await
+                .map_err(StartError::at("source_identity"))?;
+            if backend.is_some() || client::probe(&self.socket_path).await.is_ok() {
+                let expected = managed_install::executable_identity(&self.managed_codex_bin)
+                    .await
+                    .map_err(StartError::at("source_identity"))?;
+                let actual = match backend {
+                    Some(backend) => backend
+                        .running_executable_identity()
+                        .await
+                        .map_err(StartError::at("source_identity"))?,
+                    None => None,
+                };
+                if actual.as_ref() != Some(&expected) {
+                    return Err(StartError::at("source_identity")(anyhow!(
+                        "The shared daemon is not running the selected patched source backend. Finish active work, then run `codex app-server daemon update` for a safe source update, or `codex app-server daemon restart` once. The existing daemon and threads were left running."
+                    )));
+                }
+            }
+        }
         let (status, backend, pid, info) = if let Ok(info) = client::probe(&self.socket_path).await
         {
             (
@@ -554,6 +596,9 @@ impl Daemon {
         }
 
         managed.ensure_managed_codex_bin()?;
+        if source_update::enabled() {
+            self.stop_legacy_source_updater(&settings).await?;
+        }
         if let Some(backend) = self.running_backend_instance(&settings).await? {
             if let Err(err) = thread_recovery::discard_pending(self) {
                 eprintln!("warning: failed to clear stale daemon recovery before restart: {err}");
@@ -607,7 +652,7 @@ impl Daemon {
             // The installer can retarget `current` while the updater waits for
             // this lock or probes the running server. Never restart from a
             // release that is no longer the selected latest-channel binary.
-            if !self.is_stable_standalone_release()?
+            if !self.is_update_selection()?
                 || managed_install::resolved_managed_codex_bin(&self.current_managed_codex_bin()?)
                     .await
                     .ok()
@@ -635,6 +680,14 @@ impl Daemon {
                 }
                 RestartDecision::AlreadyCurrent => RestartIfRunningOutcome::AlreadyCurrent,
                 RestartDecision::Restart => {
+                    if source_update::enabled() {
+                        match client::has_active_turns(&self.socket_path).await {
+                            Ok(true) => return Ok(RestartIfRunningOutcome::Busy),
+                            Err(_) => return Ok(RestartIfRunningOutcome::NotReady),
+                            Ok(false) => {}
+                        }
+                        self.stop_obsolete_source_updaters(&settings).await?;
+                    }
                     #[cfg(windows)]
                     backend::windows::ensure_detached_launch(managed_codex_bin)?;
                     if let Err(err) = thread_recovery::discard_pending(self) {
@@ -677,7 +730,7 @@ impl Daemon {
             RestartIfRunningOutcome::NotRunning
         };
 
-        if !self.is_stable_standalone_release()?
+        if !self.is_update_selection()?
             || managed_install::resolved_managed_codex_bin(&self.current_managed_codex_bin()?)
                 .await
                 .ok()
@@ -688,7 +741,8 @@ impl Daemon {
         }
         // All exits for busy, not-ready or superseded selections precede cleanup.
         // Keep the operation lock, and recheck readiness's selection under both locks.
-        if package_root.ends_with("app-server-daemon")
+        if !source_update::enabled()
+            && package_root.ends_with("app-server-daemon")
             && let Ok(_install_lock) = install_lock::acquire_install_lock(package_root).await
             && let Ok(current_bin) = self.current_managed_codex_bin()
             && managed_install::resolved_managed_codex_bin(&current_bin)
@@ -1021,6 +1075,14 @@ impl Daemon {
         if backend.is_starting_or_running().await? {
             return Ok(Some(backend));
         }
+        if source_update::enabled() && !self.pid_file.ends_with(LEGACY_PID_FILE_NAME) {
+            let mut paths = self.backend_paths(settings);
+            paths.pid_file = paths.pid_file.with_file_name(LEGACY_PID_FILE_NAME);
+            let legacy = backend::pid_backend(paths);
+            if legacy.is_starting_or_running().await? {
+                return Ok(Some(legacy));
+            }
+        }
         Ok(None)
     }
 
@@ -1039,7 +1101,32 @@ impl Daemon {
         backend.start().await
     }
 
+    async fn stop_obsolete_source_updaters(&self, settings: &DaemonSettings) -> Result<()> {
+        self.stop_legacy_source_updater(settings).await?;
+        let worker = backend::pid_update_loop_backend(self.backend_paths(settings));
+        if worker.is_starting_or_running().await? {
+            let caller = managed_install::executable_identity(&std::env::current_exe()?).await?;
+            // A source worker must never stop itself during its own update. An
+            // obsolete worker can be stopped while turns continue on app-server.
+            if worker.running_executable_identity().await?.as_ref() != Some(&caller) {
+                worker.stop().await?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn stop_legacy_source_updater(&self, settings: &DaemonSettings) -> Result<()> {
+        let mut paths = self.backend_paths(settings);
+        paths.update_pid_file = paths
+            .update_pid_file
+            .with_file_name(LEGACY_UPDATE_PID_FILE_NAME);
+        backend::pid_update_loop_backend(paths).stop().await
+    }
+
     async fn ensure_managed_updater(&self, settings: &DaemonSettings) -> Result<bool> {
+        if source_update::enabled() {
+            self.stop_legacy_source_updater(settings).await?;
+        }
         let updater = backend::pid_update_loop_backend(self.backend_paths(settings));
         // On a policy read error leave the worker alive. Its scheduled check
         // retries policy loading before it can install anything.
@@ -1047,7 +1134,7 @@ impl Daemon {
             updater.stop().await?;
             return Ok(false);
         }
-        if !self.is_stable_standalone_release()? {
+        if !self.is_update_selection()? {
             // An installer publishes current and the latest marker separately.
             // Keep its updater alive while that publication may be in progress.
             if !self.has_latest_selection_marker() {
@@ -1064,7 +1151,7 @@ impl Daemon {
             return Ok(false);
         };
         if !managed_install::supports_daemon_update_loop(&codex_bin).await
-            || !self.is_stable_standalone_release()?
+            || !self.is_update_selection()?
             || !managed_install::resolved_managed_codex_bin(&self.managed_codex_bin)
                 .await
                 .is_ok_and(|selected| selected == codex_bin)
@@ -1074,10 +1161,24 @@ impl Daemon {
             }
             return Ok(false);
         }
+        if source_update::enabled() {
+            let expected = managed_install::executable_identity(&codex_bin).await?;
+            if updater
+                .running_executable_identity()
+                .await?
+                .is_some_and(|identity| identity != expected)
+            {
+                updater.stop().await?;
+            }
+        }
         backend::pid_update_loop_backend(self.backend_paths_with_bin(settings, &codex_bin))
             .start()
             .await?;
         Ok(true)
+    }
+
+    fn is_update_selection(&self) -> Result<bool> {
+        Ok(source_update::enabled() || self.is_stable_standalone_release()?)
     }
 
     fn is_stable_standalone_release(&self) -> Result<bool> {

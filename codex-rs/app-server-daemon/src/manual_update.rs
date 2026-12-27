@@ -241,6 +241,9 @@ pub(super) async fn run(
     cancellation: impl Future<Output = Option<()>>,
     trigger: UpdateTrigger<'_>,
 ) -> Result<UpdateOutput> {
+    if let Some(source) = crate::source_update::SourceUpdate::from_environment()? {
+        return source.update(daemon, cancellation).await;
+    }
     let settings = daemon.load_settings().await?;
     let managed_running = daemon.running_backend_instance(&settings).await?.is_some();
     if !(daemon.is_stable_standalone_release()?

@@ -28,6 +28,9 @@ pub struct InstallRequest {
 
 /// Prepare a missing package while the caller holds the daemon operation lock.
 pub(super) async fn prepare(daemon: &Daemon, settings: &DaemonSettings) -> Result<()> {
+    if let Some(source) = crate::source_update::SourceUpdate::from_environment()? {
+        return source.prepare(daemon).await;
+    }
     let source = InstallContext::current().package_layout.as_ref();
     // Keep package replacement state out of the CLI dispatcher's async stack frame.
     Box::pin(prepare_from_package(
@@ -52,6 +55,13 @@ pub async fn update_from_cli(
     crate::backend::windows::ensure_not_elevated()?;
     let daemon = Daemon::from_environment()?;
     crate::update_policy::ensure_allowed(&daemon).await?;
+    if crate::source_update::enabled() {
+        return crate::source_update::SourceUpdate::from_environment()?
+            .context("source update missing")?
+            .update(&daemon, crate::update_loop::foreground_cancellation()?)
+            .await
+            .map(Some);
+    }
     let settings = daemon.load_settings().await?;
     let source = InstallContext::current().package_layout.as_ref();
     if !Box::pin(prepare_from_package(
@@ -568,7 +578,7 @@ fn stable_version(value: &str) -> Option<semver::Version> {
         .then_some(version)
 }
 
-fn validate_package(root: &Path, entrypoint: &str) -> Result<()> {
+pub(crate) fn validate_package(root: &Path, entrypoint: &str) -> Result<()> {
     let code_mode_host = Path::new(entrypoint).with_file_name(if cfg!(windows) {
         "codex-code-mode-host.exe"
     } else {
@@ -612,7 +622,7 @@ fn validate_package(root: &Path, entrypoint: &str) -> Result<()> {
     Ok(())
 }
 
-fn platform_target() -> Result<&'static str> {
+pub(crate) fn platform_target() -> Result<&'static str> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("macos", "aarch64") => Ok("aarch64-apple-darwin"),
         ("macos", "x86_64") => Ok("x86_64-apple-darwin"),
