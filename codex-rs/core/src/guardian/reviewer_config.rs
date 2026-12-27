@@ -232,7 +232,7 @@ pub(crate) async fn resolve_review_model(
         // The session retains the task through waiter cancellation. Dropping the
         // session aborts unfinished work; a failed fetch still completes the attempt.
         let refresh = session.services.session_extension_data.get_or_init(|| {
-            let manager = Arc::clone(&session.services.models_manager);
+            let manager = Arc::clone(&session.services.models_manager());
             let http_client_factory = turn.config.http_client_factory();
             let task = AbortOnDropHandle::new(tokio::spawn(async move {
                 manager
@@ -259,7 +259,7 @@ async fn resolve_review_model_from_catalog(
 ) -> (codex_guardian_reviewer::ReviewModel, Arc<CatalogModel>) {
     let turn = context.turn();
     let (review_model, model_info) = resolve_catalog_review_model(
-        session.services.models_manager.as_ref(),
+        session.services.models_manager().as_ref(),
         &turn.config,
         &context.model_info,
         context.reasoning_effort.as_ref(),
@@ -291,7 +291,7 @@ pub async fn guardian_policy_model(
         .expect("Core installs provider auth before starting Guardian");
     let provider = auth.model_provider(config.model_provider.clone());
     let (_, model_info) = resolve_catalog_review_model(
-        thread.session.services.models_manager.as_ref(),
+        thread.session.services.models_manager().as_ref(),
         config,
         &parent_model,
         config.model_reasoning_effort.as_ref(),

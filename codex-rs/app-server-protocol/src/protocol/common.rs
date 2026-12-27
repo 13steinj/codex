@@ -767,6 +767,11 @@ client_request_definitions! {
         serialization: thread_id(params.thread_id),
         response: v2::ThreadEnvironmentAttachResponse,
     },
+    ThreadProviderUpdate => "thread/provider/update" {
+        params: v2::ThreadProviderUpdateParams,
+        serialization: thread_id(params.thread_id),
+        response: v2::ThreadProviderUpdateResponse,
+    },
     #[experimental("thread/settings/update")]
     ThreadSettingsUpdate => "thread/settings/update" {
         params: v2::ThreadSettingsUpdateParams,

@@ -23,11 +23,83 @@ use ratatui::backend::TestBackend;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 async fn next_provider_event(rx: &mut UnboundedReceiver<AppEvent>) -> Event {
-    loop {
-        if let AppEvent::Provider(event) = rx.recv().await.expect("open event channel") {
-            return event;
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            if let AppEvent::Provider(event) = rx.recv().await.expect("open event channel") {
+                return event;
+            }
         }
-    }
+    })
+    .await
+    .expect("provider operation should return an event")
+}
+
+#[tokio::test]
+async fn provider_command_selects_the_existing_chat_separately_from_the_default() {
+    let (mut app, mut events, _ops) = make_test_app_with_channels().await;
+    let thread_id = ThreadId::new();
+    app.configure_test_session_quiet(test_thread_session(thread_id, app.config.cwd.to_path_buf()));
+    app.chat_widget
+        .dispatch_command(crate::slash_command::SlashCommand::Provider);
+    assert!(app.chat_widget.active_view_is(LOADING_VIEW));
+    assert!(matches!(
+        next_provider_event(&mut events).await,
+        Event::Load { .. }
+    ));
+    let backend = app.selected_backend_id();
+    let provider = ModelProviderSummary {
+        id: "second".into(),
+        name: "Second provider".into(),
+        can_edit: false,
+        base_url: None,
+        settings: ProviderSettings::OpenAi,
+    };
+    let view = list(
+        Some(thread_id),
+        Some("first"),
+        Arc::new(Catalog {
+            backend,
+            page: ModelProviderListResponse {
+                data: vec![provider],
+                default_provider_id: "first".into(),
+                can_change_default: true,
+            },
+        }),
+        None,
+        &app.keymap.list,
+        None,
+    );
+    assert!(
+        view.subtitle
+            .as_ref()
+            .unwrap()
+            .contains("Default for new chats: first")
+    );
+    assert_eq!(view.items[0].name, "Second provider");
+    assert_eq!(view.items[1].name, "Use Second provider for this chat");
+    view.items[1].actions[0](&app.app_event_tx);
+    assert!(
+        matches!(next_provider_event(&mut events).await, Event::Switch { thread_id: target, provider, .. } if target == thread_id && provider == "second")
+    );
+    let default_action = view.items[0]
+        .secondary_action
+        .as_ref()
+        .expect("separate default action");
+    (default_action.action)(&app.app_event_tx);
+    assert!(
+        matches!(next_provider_event(&mut events).await, Event::Write { write: write::Write::Default { id, .. }, .. } if id == "second")
+    );
+    assert_eq!(app.chat_widget.thread_id(), Some(thread_id));
+    assert!(!crate::slash_command::SlashCommand::Provider.available_during_task());
+}
+
+#[tokio::test]
+async fn provider_command_without_a_chat_explains_default_selection() {
+    let (mut app, _events, _ops) = make_test_app_with_channels().await;
+    app.chat_widget
+        .dispatch_command(crate::slash_command::SlashCommand::Provider);
+    assert!(!app.chat_widget.active_view_is(LOADING_VIEW));
+    assert!(app.chat_widget.thread_id().is_none());
 }
 
 #[tokio::test]
@@ -117,6 +189,7 @@ async fn provider_views_show_reported_endpoints_and_ids_outside_the_catalog() ->
         .current_mut()
         .chat_widget
         .show_selection_view(list(
+            /*thread_id*/ None,
             Some("ollama"),
             Arc::new(Catalog {
                 backend: server.backend_id(),
@@ -262,8 +335,8 @@ async fn space_saves_once_retries_and_preserves_the_current_chat() -> Result<()>
     );
 
     // Switch back, then dismiss the picker before the save result is delivered.
-    app.chat_widget.handle_key_event(KeyCode::End.into());
-    app.chat_widget.handle_key_event(KeyCode::Up.into());
+    app.chat_widget.handle_key_event(KeyCode::Home.into());
+    app.chat_widget.handle_key_event(KeyCode::Down.into());
     app.chat_widget.handle_key_event(KeyCode::Char(' ').into());
     handle(
         &mut app,

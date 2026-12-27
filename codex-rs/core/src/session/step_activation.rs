@@ -485,7 +485,7 @@ impl Session {
             .apply_update(
                 update,
                 &constraints,
-                self.services.models_manager.as_ref(),
+                self.services.models_manager().as_ref(),
                 &overrides,
                 &self.features,
             )

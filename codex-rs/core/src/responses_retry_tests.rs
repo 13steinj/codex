@@ -107,7 +107,7 @@ async fn retry_logs_context_without_provider_details(request: ResponsesStreamReq
 #[tokio::test]
 async fn websocket_recovery_waits_for_server_deadline_and_next_request() {
     let (session, turn) = make_session_and_context().await;
-    let client = &session.services.model_client;
+    let client = &session.services.model_client();
     let mut stream = client.new_session();
     tokio::time::pause();
     let advice = RetryAfter::from_delay(Duration::from_mins(10)).expect("retry deadline");
@@ -146,7 +146,7 @@ async fn stream_retry_preserves_deadline_across_delayed_notification() {
     let (mut session, turn_context) = make_session_and_context().await;
     let step_context = StepContext::for_test(Arc::new(turn_context));
     session.realtime_history = Some(Mutex::new(RealtimeHistoryState::default()));
-    let mut client_session = session.services.model_client.new_session();
+    let mut client_session = session.services.model_client().new_session();
     // The second retry emits a notification even when release builds hide the first.
     let mut retry_state = ResponsesStreamRetryState {
         retries: 1,

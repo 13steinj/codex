@@ -218,7 +218,7 @@ async fn run_codex_thread_interactive_respects_pre_cancelled_spawn() {
             run_codex_thread_interactive(
                 config,
                 Arc::clone(&parent_session.services.auth_manager),
-                Arc::clone(&parent_session.services.models_manager),
+                Arc::clone(&parent_session.services.models_manager()),
                 parent_session,
                 parent_ctx,
                 parent_environments,
@@ -279,7 +279,7 @@ async fn delegate_start_analytics_honors_child_opt_out_with_enabled_parent() {
         let (session, io) = run_codex_thread_interactive(
             config,
             Arc::clone(&parent_session.services.auth_manager),
-            Arc::clone(&parent_session.services.models_manager),
+            Arc::clone(&parent_session.services.models_manager()),
             Arc::clone(&parent_session),
             Arc::clone(&parent_ctx),
             parent_ctx.initial_environments.clone(),
@@ -380,7 +380,7 @@ async fn delegate_isolation_does_not_depend_on_attribution() {
         let (session, io) = run_codex_thread_interactive(
             config,
             Arc::clone(&parent_session.services.auth_manager),
-            Arc::clone(&parent_session.services.models_manager),
+            Arc::clone(&parent_session.services.models_manager()),
             Arc::clone(&parent_session),
             Arc::clone(&parent_ctx),
             parent_environments.clone(),
@@ -448,7 +448,7 @@ async fn run_codex_thread_interactive_rejects_approval_policy_that_can_prompt() 
     let result = run_codex_thread_interactive(
         config,
         Arc::clone(&parent_session.services.auth_manager),
-        Arc::clone(&parent_session.services.models_manager),
+        Arc::clone(&parent_session.services.models_manager()),
         parent_session,
         parent_ctx,
         parent_environments,
@@ -476,7 +476,7 @@ async fn run_codex_thread_interactive_rejects_approval_policy_that_can_prompt() 
 async fn delegate_inherits_remaining_websocket_cooldown() {
     let (parent, context, _events) =
         crate::session::tests::make_session_and_context_with_rx().await;
-    let parent_client = &parent.services.model_client;
+    let parent_client = &parent.services.model_client();
     assert!(
         parent_client
             .new_session()
@@ -491,7 +491,7 @@ async fn delegate_inherits_remaining_websocket_cooldown() {
     let (child, io) = run_codex_thread_interactive(
         config,
         Arc::clone(&parent.services.auth_manager),
-        Arc::clone(&parent.services.models_manager),
+        Arc::clone(&parent.services.models_manager()),
         Arc::clone(&parent),
         Arc::clone(&context),
         context.initial_environments.clone(),
@@ -504,7 +504,7 @@ async fn delegate_inherits_remaining_websocket_cooldown() {
     )
     .await
     .expect("start delegate during fallback");
-    let child_client = &child.services.model_client;
+    let child_client = &child.services.model_client();
     child_client.retry_websocket_at_request_start();
     assert!(!child_client.responses_websocket_enabled());
     tokio::time::pause();
@@ -526,7 +526,7 @@ async fn tree_shutdown_waits_for_private_delegate() {
     let (_, io) = run_codex_thread_interactive(
         config,
         Arc::clone(&parent.services.auth_manager),
-        Arc::clone(&parent.services.models_manager),
+        Arc::clone(&parent.services.models_manager()),
         Arc::clone(&parent),
         Arc::clone(&context),
         context.initial_environments.clone(),

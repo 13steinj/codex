@@ -31,7 +31,9 @@ pub(crate) fn install(session: &Session, config: &Config) {
             config,
             Arc::clone(&session.services.auth_manager),
             session.installation_id.clone(),
-            crate::test_support::fixed_model_catalog(Arc::clone(&session.services.models_manager)),
+            crate::test_support::fixed_model_catalog(Arc::clone(
+                &session.services.models_manager(),
+            )),
         ),
         crate::CodexAppsToolsCache::default(),
         SessionSource::Exec,

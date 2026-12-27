@@ -1,0 +1,25 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "Move an existing idle chat to a configured provider, retaining its identity and conversation.",
+  "properties": {
+    "model": {
+      "description": "Omission selects a suitable model from the destination provider's catalog.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "modelProvider": {
+      "type": "string"
+    },
+    "threadId": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "modelProvider",
+    "threadId"
+  ],
+  "title": "ThreadProviderUpdateParams",
+  "type": "object"
+}

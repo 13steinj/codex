@@ -204,7 +204,7 @@ pub(crate) async fn prepare(
             Some(model) if model != turn.model_info().slug => Some(
                 session
                     .services
-                    .models_manager
+                    .models_manager()
                     .get_model_info(model, &config.to_models_manager_config())
                     .await,
             ),

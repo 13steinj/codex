@@ -51,7 +51,14 @@ use codex_utils_git_discovery::GitRootDiscovery;
 use tokio::runtime::Handle;
 use tokio::sync::Mutex;
 
+pub(crate) struct ProviderRuntime {
+    pub(crate) client: ModelClient,
+    pub(crate) models: SharedModelsManager,
+}
+
 pub(crate) struct SessionServices {
+    pub(crate) provider_runtime: std::sync::RwLock<Option<ProviderRuntime>>,
+    pub(crate) provider_changed: tokio::sync::Notify,
     /// The single owner of live MCP connections for this thread.
     pub(crate) mcp_runtime: Arc<McpRuntime>,
     /// Immutable MCP handlers scoped to this thread's current binding.
@@ -114,6 +121,24 @@ pub(crate) struct SessionServices {
 }
 
 impl SessionServices {
+    pub(crate) fn model_client(&self) -> ModelClient {
+        self.provider_runtime
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .map(|runtime| runtime.client.clone())
+            .unwrap_or_else(|| self.model_client.clone())
+    }
+
+    pub(crate) fn models_manager(&self) -> SharedModelsManager {
+        self.provider_runtime
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .map(|runtime| runtime.models.clone())
+            .unwrap_or_else(|| self.models_manager.clone())
+    }
+
     #[expect(
         clippy::expect_used,
         reason = "poisoned grants must not authorize discovery"

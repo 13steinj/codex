@@ -1076,6 +1076,7 @@ impl MessageProcessor {
             | ClientRequest::ThreadResume { .. }
             | ClientRequest::ThreadRevert { .. }
             | ClientRequest::ThreadSettingsUpdate { .. }
+            | ClientRequest::ThreadProviderUpdate { .. }
             | ClientRequest::ThreadEnvironmentAttach { .. }
             | ClientRequest::TurnSettingsUpdate { .. }
             | ClientRequest::ThreadDelete { .. }
@@ -1630,6 +1631,11 @@ impl MessageProcessor {
             ClientRequest::ThreadSettingsUpdate { params, .. } => {
                 self.turn_processor
                     .thread_settings_update(&request_id, params)
+                    .await
+            }
+            ClientRequest::ThreadProviderUpdate { params, .. } => {
+                self.turn_processor
+                    .thread_provider_update(&request_id, params)
                     .await
             }
             ClientRequest::ThreadMemoryModeSet { params, .. } => {

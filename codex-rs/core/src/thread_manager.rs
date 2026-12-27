@@ -2805,7 +2805,7 @@ impl ThreadManagerState {
                     parent
                         .session
                         .services
-                        .model_client
+                        .model_client()
                         .prompt_cache_key_policy(),
                 )
             })

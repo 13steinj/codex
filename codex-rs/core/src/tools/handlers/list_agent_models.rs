@@ -71,7 +71,7 @@ pub(crate) async fn agent_model_listing(
 ) -> String {
     let mut models = session
         .services
-        .models_manager
+        .models_manager()
         .list_models(refresh, turn.config.http_client_factory())
         .await;
     for model in &mut models {

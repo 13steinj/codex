@@ -764,6 +764,43 @@ impl ModelClient {
         }
     }
 
+    /// Rebuild provider-owned transport/auth state while preserving thread attribution.
+    pub(crate) fn for_provider(
+        &self,
+        provider: SharedModelProvider,
+        factory: HttpClientFactory,
+    ) -> Self {
+        let state = &self.state;
+        let mut client = Self::new(
+            provider,
+            self.agent_identity_policy,
+            state.thread_id,
+            state.context_ids.clone(),
+            state.session_source.clone(),
+            state.originator.clone(),
+            None,
+            state.content_item_kinds_enabled,
+            state.reasoning_effort_override_enabled,
+            state.enable_request_compression,
+            state.include_timing_metrics,
+            state.beta_features_header.clone(),
+            state.concurrent_reasoning_summaries_enabled,
+            state.output_token_replay_enabled,
+            state.attestation_provider.clone(),
+            factory,
+            state.workspace_routing.clone(),
+            self.request_contributors.clone(),
+        );
+        client.prompt_cache_key_policy = self.prompt_cache_key_policy.clone();
+        client.session_id_override = self.session_id_override.clone();
+        client.event_sender = self.event_sender.clone();
+        client.budget_policy = self.budget_policy.clone();
+        client.executed_tool_calls = self.executed_tool_calls.clone();
+        client.quote_guardian_replies = self.quote_guardian_replies;
+        client.restored_history = true;
+        client
+    }
+
     pub(crate) fn with_executed_tool_calls(mut self, recorder: ExecutedToolCalls) -> Self {
         self.executed_tool_calls = Some(recorder);
         self

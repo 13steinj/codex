@@ -1112,6 +1112,19 @@ impl CodexThread {
         result.await.unwrap_or(Err(CodexErr::InternalAgentDied))
     }
 
+    /// Switch this existing chat between turns, keeping its identity and saved conversation.
+    /// Once started, persistence completes even if the requesting frontend disconnects.
+    pub async fn switch_model_provider(
+        &self,
+        destination: crate::config::Config,
+        model: Option<String>,
+    ) -> CodexResult<()> {
+        let session = Arc::clone(&self.session);
+        tokio::spawn(async move { session.switch_model_provider(destination, model).await })
+            .await
+            .map_err(|_| CodexErr::InternalAgentDied)?
+    }
+
     /// Restores thread-owned mutable settings captured from another loaded runtime.
     ///
     /// Runtime replacement uses this after resume so clients keep their current thread settings
@@ -1554,7 +1567,7 @@ impl CodexThread {
     pub async fn model_info(&self, model: &str, config: &ModelsManagerConfig) -> CatalogModel {
         self.session
             .services
-            .models_manager
+            .models_manager()
             .get_model_info(model, config)
             .await
     }

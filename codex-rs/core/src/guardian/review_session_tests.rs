@@ -344,7 +344,7 @@ async fn test_review_params() -> GuardianReviewSessionParams {
 #[tokio::test]
 async fn guardian_inherits_temporary_websocket_fallback() {
     let params = test_review_params().await;
-    let parent = &params.parent_session.services.model_client;
+    let parent = &params.parent_session.services.model_client();
     assert!(parent.new_session().try_switch_fallback_transport(
         &params.parent_context.turn().session_telemetry,
         &codex_protocol::error::CodexErr::Timeout,
@@ -359,7 +359,7 @@ async fn guardian_inherits_temporary_websocket_fallback() {
         .await
         .expect("spawn reviewer during fallback");
     let review = manager.trunk().await.expect("prewarmed reviewer");
-    let client = &review.session.services.model_client;
+    let client = &review.session.services.model_client();
     client.retry_websocket_at_request_start();
     assert!(!client.responses_websocket_enabled());
     tokio::time::pause();

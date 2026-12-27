@@ -326,9 +326,9 @@ async fn run_review_on_session(
         .is_none()
         .then_some(actor_turn.as_ref());
     let models_manager = if inherited_turn.is_some() {
-        &params.parent_session.services.models_manager
+        &params.parent_session.services.models_manager()
     } else {
-        &review_session.session.services.models_manager
+        &review_session.session.services.models_manager()
     };
     let model_info = models_manager
         .get_model_info(

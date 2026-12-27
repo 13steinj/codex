@@ -619,6 +619,30 @@
             },
             "method": {
               "enum": [
+                "thread/provider/update"
+              ],
+              "title": "Thread/provider/updateRequestMethod",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/definitions/v2/ThreadProviderUpdateParams"
+            }
+          },
+          "required": [
+            "id",
+            "method",
+            "params"
+          ],
+          "title": "Thread/provider/updateRequest",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "id": {
+              "$ref": "#/definitions/v2/RequestId"
+            },
+            "method": {
+              "enum": [
                 "thread/unarchive"
               ],
               "title": "Thread/unarchiveRequestMethod",
@@ -26484,6 +26508,36 @@
           "threadId"
         ],
         "title": "ThreadProjectUpdatedNotification",
+        "type": "object"
+      },
+      "ThreadProviderUpdateParams": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "description": "Move an existing idle chat to a configured provider, retaining its identity and conversation.",
+        "properties": {
+          "model": {
+            "description": "Omission selects a suitable model from the destination provider's catalog.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "modelProvider": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "modelProvider",
+          "threadId"
+        ],
+        "title": "ThreadProviderUpdateParams",
+        "type": "object"
+      },
+      "ThreadProviderUpdateResponse": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "ThreadProviderUpdateResponse",
         "type": "object"
       },
       "ThreadQueueChangedNotification": {

@@ -48,15 +48,21 @@ async fn starts_and_forks_use_server_provider_unless_explicitly_selected() -> Re
             &local_settings,
             client_config.clone(),
             parent,
-            ResumeModelSettings::Launch {
-                model: None,
-                effort: None,
-            },
+            ResumeModelSettings::RestoreFromThread,
         )
         .await?;
     assert_eq!(resumed.session.model_provider_id, "server-provider");
     for explicit in [false, true] {
         server.model_provider_override = explicit.then(|| "client-provider".to_string());
+        let resumed = server
+            .resume_thread(
+                &local_settings,
+                client_config.clone(),
+                parent,
+                ResumeModelSettings::Navigate,
+            )
+            .await?;
+        assert_eq!(resumed.session.model_provider_id, "server-provider");
         let expected = if explicit {
             "client-provider"
         } else {
@@ -114,6 +120,197 @@ async fn starts_and_forks_use_server_provider_unless_explicitly_selected() -> Re
 }
 
 #[tokio::test]
+async fn direct_resume_forwards_explicit_provider_and_preserves_release_validation() -> Result<()> {
+    let home = tempfile::tempdir()?;
+    write_provider_config(home.path())?;
+    let server_config = ConfigBuilder::default()
+        .codex_home(home.path().to_path_buf())
+        .build()
+        .await?;
+    // The same config layer produced by `codex resume ID -c model_provider=...`.
+    let client_config = ConfigBuilder::default()
+        .codex_home(home.path().to_path_buf())
+        .cli_overrides(vec![(
+            "model_provider".into(),
+            toml::Value::String("client-provider".into()),
+        )])
+        .build()
+        .await?;
+    let local_settings = crate::test_support::client_settings(&client_config);
+    let parent = crate::tests::write_session_rollout(
+        home.path(),
+        "2025-01-02T10-00-00",
+        "2025-01-02T10:00:00Z",
+        "Direct resume history",
+        "client-provider",
+        server_config.cwd.as_path(),
+    )?;
+    let mut server = crate::start_embedded_app_server_for_picker(&server_config).await?;
+    server.model_provider_override = Some("client-provider".into());
+    let resumed = server
+        .resume_thread(
+            &local_settings,
+            client_config.clone(),
+            parent,
+            ResumeModelSettings::Launch {
+                model: None,
+                effort: None,
+            },
+        )
+        .await?;
+    assert_eq!(resumed.session.model_provider_id, "client-provider");
+    // Reattachment/navigation restores the route even with a conflicting invocation default.
+    server.model_provider_override = Some("server-provider".into());
+    for settings in [
+        ResumeModelSettings::RestoreFromThread,
+        ResumeModelSettings::Navigate,
+        ResumeModelSettings::Reconnect,
+        ResumeModelSettings::PreserveExistingThread,
+    ] {
+        let resumed = server
+            .resume_thread(&local_settings, client_config.clone(), parent, settings)
+            .await?;
+        assert_eq!(resumed.session.model_provider_id, "client-provider");
+    }
+    // Cold resume retains the release's refusal to migrate to a different provider.
+    // The intentional flag must reach the server instead of being silently discarded.
+    let other = crate::tests::write_session_rollout(
+        home.path(),
+        "2025-01-03T10-00-00",
+        "2025-01-03T10:00:00Z",
+        "Different route",
+        "server-provider",
+        server_config.cwd.as_path(),
+    )?;
+    server.model_provider_override = Some("client-provider".into());
+    let error = server
+        .resume_thread(
+            &local_settings,
+            client_config.clone(),
+            other,
+            ResumeModelSettings::Launch {
+                model: None,
+                effort: None,
+            },
+        )
+        .await
+        .err()
+        .expect("explicit conflicting route must not be ignored");
+    assert!(
+        error
+            .to_string()
+            .contains("Cannot change this thread's model provider")
+    );
+    for settings in [
+        ResumeModelSettings::Launch {
+            model: None,
+            effort: None,
+        },
+        ResumeModelSettings::RestoreFromThread,
+        ResumeModelSettings::Navigate,
+    ] {
+        let expected =
+            matches!(settings, ResumeModelSettings::Launch { .. }).then_some("client-provider");
+        let params = thread_resume_params_from_config(
+            LaunchOverrides::for_session(&client_config, ThreadParamsMode::Embedded),
+            client_config.clone(),
+            parent,
+            ThreadParamsMode::Embedded,
+            None,
+            settings,
+            crate::resume_permissions::ResumePermissions::CURRENT_CONFIG,
+        );
+        assert_eq!(params.model_provider.as_deref(), expected);
+    }
+    let response: ThreadResumeResponse = server
+        .request_handle()
+        .request_typed(ClientRequest::ThreadResume {
+            request_id: RequestId::String("provider-mismatch-fixture".into()),
+            params: ThreadResumeParams {
+                thread_id: parent.to_string(),
+                ..Default::default()
+            },
+        })
+        .await?;
+    server.shutdown().await?;
+    assert_daemon_resume_rejects_provider_mismatch(client_config, response).await?;
+    Ok(())
+}
+
+async fn assert_daemon_resume_rejects_provider_mismatch(
+    config: crate::legacy_core::config::Config,
+    response: ThreadResumeResponse,
+) -> Result<()> {
+    use codex_app_server_protocol::JSONRPCMessage;
+    use futures::SinkExt;
+    use futures::StreamExt;
+    use serde_json::json;
+    use tokio_tungstenite::tungstenite::Message;
+
+    let thread_id = ThreadId::from_string(&response.thread.id)?;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let endpoint = crate::resolve_remote_addr(&format!("ws://{}", listener.local_addr()?))?;
+    let worker = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await?;
+        let mut socket = tokio_tungstenite::accept_async(stream).await?;
+        let mut saw_resume = false;
+        while let Some(Ok(Message::Text(text))) = socket.next().await {
+            let JSONRPCMessage::Request(request) = serde_json::from_str(&text)? else {
+                continue;
+            };
+            let result = match request.method.as_str() {
+                "initialize" => json!({"userAgent": "provider-test/1.0.0"}),
+                "thread/read" => json!({"thread": response.thread}),
+                "config/read" => json!({"config": {"mcp_servers": {}}, "origins": {}}),
+                "thread/resume" => {
+                    assert_eq!(request.params.unwrap()["modelProvider"], "server-provider");
+                    saw_resume = true;
+                    serde_json::to_value(&response)?
+                }
+                method => panic!("unexpected request: {method}"),
+            };
+            socket
+                .send(Message::Text(
+                    json!({"id": request.id, "result": result})
+                        .to_string()
+                        .into(),
+                ))
+                .await?;
+        }
+        assert!(saw_resume);
+        Ok::<_, color_eyre::Report>(())
+    });
+    let mut server = AppServerSession::new(
+        crate::backend_id::BackendId::new(),
+        crate::connect_remote_app_server(endpoint).await?,
+        ThreadParamsMode::Embedded,
+    );
+    server.model_provider_override = Some("server-provider".into());
+    let local = crate::test_support::client_settings(&config);
+    let error = server
+        .resume_thread(
+            &local,
+            config,
+            thread_id,
+            ResumeModelSettings::Launch {
+                model: None,
+                effort: None,
+            },
+        )
+        .await
+        .err()
+        .expect("daemon must not silently ignore explicit provider override");
+    assert!(
+        error
+            .to_string()
+            .contains("Cannot resume this conversation with provider 'server-provider'")
+    );
+    server.shutdown().await?;
+    worker.await??;
+    Ok(())
+}
+
+#[tokio::test]
 async fn selected_profile_provider_is_explicit() -> Result<()> {
     let home = tempfile::tempdir()?;
     let profile_path = AbsolutePathBuf::try_from(home.path().join("selected.config.toml"))?;
@@ -145,7 +342,7 @@ async fn selected_profile_provider_is_explicit() -> Result<()> {
 }
 
 #[tokio::test]
-async fn required_provider_overrides_oss_history_selection() -> Result<()> {
+async fn managed_provider_requirements_do_not_override_oss_history_selection() -> Result<()> {
     let home = tempfile::tempdir()?;
     std::fs::write(
         home.path().join("requirements.toml"),
@@ -166,14 +363,14 @@ async fn required_provider_overrides_oss_history_selection() -> Result<()> {
         .await?;
     let mut server = crate::start_embedded_app_server_for_picker(&config).await?;
     server.model_provider_override = Some("ollama".into());
-    assert_eq!(config.model_provider_id, "openai");
+    assert_eq!(config.model_provider_id, "ollama");
     assert_eq!(
         server.client_provider_override_for_new_chats(&config),
-        Some("openai".into())
+        Some("ollama".into())
     );
     assert_eq!(
         server.history_model_provider(&config).await?,
-        Some("openai".into())
+        Some("ollama".into())
     );
     server.shutdown().await?;
     Ok(())

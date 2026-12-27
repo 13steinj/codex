@@ -6525,6 +6525,26 @@ class ThreadProjectUpdatedNotification(BaseModel):
     thread_id: Annotated[str, Field(alias="threadId")]
 
 
+class ThreadProviderUpdateParams(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    model: Annotated[
+        str | None,
+        Field(
+            description="Omission selects a suitable model from the destination provider's catalog."
+        ),
+    ] = None
+    model_provider: Annotated[str, Field(alias="modelProvider")]
+    thread_id: Annotated[str, Field(alias="threadId")]
+
+
+class ThreadProviderUpdateResponse(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+
+
 class ThreadQueueChangedNotification(BaseModel):
     model_config = ConfigDict(
         populate_by_name=True,
@@ -8321,6 +8341,17 @@ class ThreadSectionMoveRequest(BaseModel):
         Literal["thread/section/move"], Field(title="Thread/section/moveRequestMethod")
     ]
     params: ThreadSectionMoveParams
+
+
+class ThreadProviderUpdateRequest(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    id: RequestId
+    method: Annotated[
+        Literal["thread/provider/update"], Field(title="Thread/provider/updateRequestMethod")
+    ]
+    params: ThreadProviderUpdateParams
 
 
 class ThreadUnarchiveRequest(BaseModel):
@@ -15100,6 +15131,7 @@ class ClientRequest(
         | ThreadAttachmentOwnerListRequest
         | ThreadAttachmentRemoveRequest
         | ThreadSectionMoveRequest
+        | ThreadProviderUpdateRequest
         | ThreadUnarchiveRequest
         | ThreadCompactStartRequest
         | ThreadShellCommandRequest
@@ -15214,6 +15246,7 @@ class ClientRequest(
         | ThreadAttachmentOwnerListRequest
         | ThreadAttachmentRemoveRequest
         | ThreadSectionMoveRequest
+        | ThreadProviderUpdateRequest
         | ThreadUnarchiveRequest
         | ThreadCompactStartRequest
         | ThreadShellCommandRequest

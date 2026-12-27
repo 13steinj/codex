@@ -17,6 +17,7 @@ use crate::tui::Tui;
 use codex_app_server_protocol::ModelProviderListResponse;
 use codex_app_server_protocol::ModelProviderSummary;
 use codex_app_server_protocol::ProviderSettings;
+use codex_protocol::ThreadId;
 use crossterm::event::KeyCode;
 use ratatui::style::Stylize;
 use ratatui::text::Line;
@@ -64,6 +65,17 @@ pub(crate) enum Event {
         write: write::Write,
     },
     Written(write::Completion),
+    Switch {
+        backend: BackendId,
+        thread_id: ThreadId,
+        provider: String,
+    },
+    Switched {
+        backend: BackendId,
+        thread_id: ThreadId,
+        provider: String,
+        result: Result<(), String>,
+    },
 }
 
 #[derive(Debug)]
@@ -154,6 +166,7 @@ pub(super) fn handle(app: &mut App, tui: &mut Tui, server: &AppServerSession, ev
             let chat = &mut app.thread_views.current_mut().chat_widget;
             let view = match result {
                 Ok(page) => list(
+                    chat.thread_id(),
                     chat.thread_id()
                         .map(|_| chat.config_ref().model_provider_id.as_str()),
                     Arc::new(Catalog { backend, page }),
@@ -228,6 +241,63 @@ pub(super) fn handle(app: &mut App, tui: &mut Tui, server: &AppServerSession, ev
             }
         }
         Event::Written(completion) => completion.finish(app, backend),
+        Event::Switch {
+            backend: origin,
+            thread_id,
+            provider,
+        } => {
+            if origin != backend {
+                return;
+            }
+            let tx = app.app_event_tx.clone();
+            let handle = server.request_handle();
+            tokio::spawn(async move {
+                let result = handle
+                    .request_typed::<codex_app_server_protocol::ThreadProviderUpdateResponse>(
+                        codex_app_server_protocol::ClientRequest::ThreadProviderUpdate {
+                            request_id: codex_app_server_protocol::RequestId::String(
+                                uuid::Uuid::new_v4().to_string(),
+                            ),
+                            params: codex_app_server_protocol::ThreadProviderUpdateParams {
+                                thread_id: thread_id.to_string(),
+                                model_provider: provider.clone(),
+                                model: None,
+                            },
+                        },
+                    )
+                    .await
+                    .map(|_| ())
+                    .map_err(|error| match error {
+                        codex_app_server_client::TypedRequestError::Server { source, .. } => {
+                            source.message
+                        }
+                        _ => {
+                            "Could not confirm the switch. Reopen this chat to check its provider."
+                                .into()
+                        }
+                    });
+                tx.send(AppEvent::Provider(Event::Switched {
+                    backend,
+                    thread_id,
+                    provider,
+                    result,
+                }));
+            });
+        }
+        Event::Switched {
+            backend: origin,
+            thread_id,
+            provider,
+            result,
+        } => {
+            if origin != backend || app.chat_widget.thread_id() != Some(thread_id) {
+                return;
+            }
+            match result {
+                Ok(()) => app.chat_widget.add_info_message(format!("This chat now uses {provider}. Your conversation is kept; new chats keep their default provider."), None),
+                Err(error) => app.chat_widget.add_error_message(format!("Could not switch this chat's provider: {error}")),
+            }
+        }
     }
 }
 
@@ -256,6 +326,7 @@ pub(crate) fn provider_item(provider: &ModelProviderSummary, default_id: &str) -
 }
 
 fn list(
+    thread_id: Option<ThreadId>,
     current: Option<&str>,
     catalog: Arc<Catalog>,
     client_override: Option<String>,
@@ -320,6 +391,20 @@ fn list(
             }
         })
         .collect();
+    if let Some(thread_id) = thread_id {
+        let backend = catalog.backend;
+        let mut choices: Vec<_> = page.data.iter().filter(|provider| current != Some(provider.id.as_str())).map(|provider| {
+            let id = provider.id.clone();
+            SelectionItem {
+                name: format!("Use {} for this chat", provider.name),
+                description: Some("Keep this conversation. Codex chooses a suitable model and resets provider-specific model settings.".into()),
+                dismiss_on_select: true,
+                actions: vec![Box::new(move |tx| tx.send(AppEvent::Provider(Event::Switch { backend, thread_id, provider: id.clone() })))],
+                ..Default::default()
+            }
+        }).collect();
+        items.append(&mut choices);
+    }
     items.push(SelectionItem {
         name: CREATE_CUSTOM_PROVIDER.into(),
         footer_hint: Some(crate::bottom_pane::popup_consts::picker_hint_line_for_keymap(keymap)),
@@ -342,7 +427,7 @@ fn list(
             "Current chat: {current_label} · {default_label}: {}",
             page.default_provider_id
         )),
-        footer_note: Some(notice.unwrap_or(note).into()),
+        footer_note: Some(notice.unwrap_or_else(|| if thread_id.is_some() { "Choose ‘Use … for this chat’ to continue here. Readable history is kept; private reasoning is cleared. Space on provider details sets the default for new chats.".into() } else { note }).into()),
         footer_hint: Some(provider_hint(keymap, /*select*/ false)),
         items,
         on_cancel: Some(Box::new(move |_| {

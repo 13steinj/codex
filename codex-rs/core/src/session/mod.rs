@@ -303,6 +303,7 @@ mod sampling_interrupt;
 mod worker_stop;
 pub(crate) use sampling_interrupt::SamplingInterrupt;
 pub(crate) mod command_approval;
+mod provider_switch;
 #[allow(clippy::module_inception)]
 pub(crate) mod session;
 pub(crate) mod startup_prewarm;
@@ -2436,7 +2437,7 @@ impl Session {
                     }
                 };
 
-            if let Some(catalog) = self.services.models_manager.refreshed_model_catalog() {
+            if let Some(catalog) = self.services.models_manager().refreshed_model_catalog() {
                 model_catalog_settings::normalize(&mut updated.step_settings, &catalog);
             }
 
@@ -2578,7 +2579,7 @@ impl Session {
             )
         };
         settings
-            .resolve_model_info(self.services.models_manager.as_ref(), &overrides)
+            .resolve_model_info(self.services.models_manager().as_ref(), &overrides)
             .await
             .model
     }
@@ -2726,7 +2727,7 @@ impl Session {
             let model = configuration
                 .step_settings
                 .resolve_model_info(
-                    self.services.models_manager.as_ref(),
+                    self.services.models_manager().as_ref(),
                     &configuration.model_info_overrides,
                 )
                 .await;
@@ -5627,7 +5628,7 @@ impl Session {
                         &mut state,
                         items,
                         world_state_baseline,
-                        self.services.model_client.auth_owner(),
+                        self.services.model_client().auth_owner(),
                     ) else {
                         return false;
                     };
