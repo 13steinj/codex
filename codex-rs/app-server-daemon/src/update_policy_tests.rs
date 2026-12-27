@@ -10,8 +10,16 @@ async fn managed_policy_controls_daemon_updates_and_rejects_invalid_policy() -> 
     overrides.system_requirements_path = Some(path.clone());
     assert!(updates_allowed(home.path(), overrides.clone()).await?);
     tokio::fs::write(&path, "[features]\ndaemon_updates = false\n").await?;
-    assert!(!updates_allowed(home.path(), overrides.clone()).await?);
-    tokio::fs::write(&path, "[features]\ndaemon_updates = 'invalid'\n").await?;
-    assert!(updates_allowed(home.path(), overrides).await.is_err());
+    // The local enterprise-ignore patch deliberately drops managed requirements,
+    // including malformed files. Keep testing enforcement on stock checkouts.
+    if overrides.ignores_managed_requirements() {
+        assert!(updates_allowed(home.path(), overrides.clone()).await?);
+        tokio::fs::write(&path, "[features]\ndaemon_updates = 'invalid'\n").await?;
+        assert!(updates_allowed(home.path(), overrides).await?);
+    } else {
+        assert!(!updates_allowed(home.path(), overrides.clone()).await?);
+        tokio::fs::write(&path, "[features]\ndaemon_updates = 'invalid'\n").await?;
+        assert!(updates_allowed(home.path(), overrides).await.is_err());
+    }
     Ok(())
 }

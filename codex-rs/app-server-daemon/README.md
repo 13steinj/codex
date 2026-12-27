@@ -200,3 +200,73 @@ The daemon stores its local state under `CODEX_HOME/app-server-daemon/`:
 - `app-server.pid` for the app-server process record
 - `app-server-updater.pid` for the pid-backed standalone updater loop
 - `daemon.lock` for daemon-wide lifecycle serialization
+
+## Source CLI daemon ownership (opt-in)
+
+A source CLI launcher can opt into a patched managed backend by exporting
+`CODEX_SOURCE_UPDATE_COMMAND` (an updater executable path) and
+`CODEX_SOURCE_UPDATE_KIND=cli` (omitting the kind also selects CLI for compatibility
+with command-only TUI launchers). It also exports `CODEX_SOURCE_CLI_ROOT`, the
+absolute source CLI installation root. Older launchers may instead provide a
+readable JSON `CODEX_SOURCE_UPDATE_CONFIG` containing `cli.install_root`;
+`~/` in that setting is resolved through `HOME`. No user-specific path is built
+into the daemon. `CODEX_HOME`, sockets, settings, and thread/history storage
+remain global and unchanged.
+
+In this mode, startup validates the complete canonical bundle selected by the
+source CLI's `current` link: `source-build.json`, the package manifest, executable
+version/platform, required helpers, and daemon updater support. A read-only
+`daemon version` capability handshake with `CODEX_SOURCE_DAEMON_PROBE=1` also
+requires this source daemon patch; an older patched CLI with a stock-only updater
+is rejected. The handshake returns the fixed diagnostic
+`CODEX_SOURCE_DAEMON_CAPABILITY=1` without probing or starting any daemon in a
+supporting binary. The daemon owns
+`CODEX_HOME/packages/app-server-daemon/source-current`, which points at that
+bundle. `source-previous` retains the previous source selection for rollback.
+Source selection leaves stock `current` pointers and unrelated installs alone;
+it does not copy or overwrite the CLI launcher. The source updater owns CLI
+promotion and its independent `previous` pointer.
+
+Both explicit daemon updates (including `--from-cli`) and scheduled checks call
+`CODEX_SOURCE_UPDATE_COMMAND cli` directly. They never fetch or execute a stock
+installer, even when the version has not changed. The source updater remains
+responsible for discovering the latest release, merging all configured local
+patches, validating the build, and using its last working patched Codex to repair
+conflicts. Only a successful command with a validated bundle can advance the
+daemon pointer. Command/validation failure preserves it and does not restart a
+daemon. Restart failure restores the prior source pointer and attempts to bring
+back the previously running source binary if no server survives. A stopped
+daemon remains stopped. After an interrupted takeover, the retained
+`source-previous` bundle is available and a source update can be retried.
+
+Daemon updates compare executable contents and canonical release identities,
+so a patch rebuild at the same version can refresh the backend. Before stopping
+it, they enumerate all loaded threads across pages, including agent threads,
+and wait while any turn is active (including approval/input waits). Failure to
+verify idleness leaves the server running. Once shutdown begins, launch and PID
+publication complete without cancellation; the normal shutdown grace window
+still applies to work arriving after the idle check. Saved launch features,
+remote-control settings, and managed thread recovery are retained.
+
+Normal `codex agents` startup checks the running daemon's executable identity.
+It refuses to silently attach to an old stock backend or an unverifiable process.
+If an older daemon is already active, finish its work, then run from the source
+launcher:
+
+```sh
+codex app-server daemon update
+# Or, after finishing work, explicitly restart once:
+codex app-server daemon restart
+```
+
+The update waits for busy turns; the explicit restart uses the usual graceful
+restart contract. Legacy PID records remain discoverable during takeover. Obsolete stock updater
+workers are stopped at source startup refusal or before a source build begins,
+so they cannot install stock releases while app-server finishes active work.
+Existing threads continue using the same `CODEX_HOME` and recovery state.
+
+`CODEX_SOURCE_UPDATE_KIND=desktop` bypasses CLI source routing entirely. Desktop
+source builds and promotion remain owned by the desktop updater. Without CLI
+source opt-in, all stock installation, pinning, and update behavior described
+above is preserved. The source updater only writes its own installation and
+launcher; it never directly manipulates a running daemon.

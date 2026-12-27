@@ -42,6 +42,11 @@ pub(crate) fn package_root(codex_home: &Path) -> PathBuf {
 
 /// Resolve both packaged and legacy binaries without requiring a valid install.
 pub(crate) fn managed_codex_bin(codex_home: &Path) -> PathBuf {
+    if crate::source_update::enabled() {
+        return codex_home
+            .join("packages/app-server-daemon/source-current/bin")
+            .join(managed_codex_file_name());
+    }
     let root = package_root(codex_home);
     let current = root.join("current");
     let packaged = current.join("bin").join(managed_codex_file_name());

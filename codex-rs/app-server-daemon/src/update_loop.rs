@@ -74,7 +74,7 @@ impl CliUpdate {
     }
 
     async fn allowed(daemon: &Daemon) -> Result<bool> {
-        let reason = if !daemon.is_stable_standalone_release()? {
+        let reason = if !daemon.is_update_selection()? {
             if !manual_update::is_managed_release(daemon)? {
                 return Ok(false);
             }
@@ -103,6 +103,9 @@ impl CliUpdate {
 
     async fn run_with_http(&self, http: &impl InstallerHttp) -> Result<crate::UpdateOutput> {
         let daemon = &self.0;
+        if let Some(source) = crate::source_update::SourceUpdate::from_environment()? {
+            return source.update(daemon, foreground_cancellation()?).await;
+        }
         if daemon.pid_file.ends_with(crate::LEGACY_PID_FILE_NAME) {
             return migration::run(http, daemon, UpdateTrigger::Cli).await;
         }
@@ -123,6 +126,9 @@ pub(crate) async fn request_manual_update(
     daemon: &Daemon,
     http_client_factory: HttpClientFactory,
 ) -> Result<crate::UpdateOutput> {
+    if let Some(source) = crate::source_update::SourceUpdate::from_environment()? {
+        return source.update(daemon, foreground_cancellation()?).await;
+    }
     if daemon
         .pid_file
         .file_name()
@@ -165,7 +171,7 @@ async fn request_background_update_check_for(
         let selected = daemon.current_installation()?;
         let settings = selected.load_settings().await?;
         if !settings.auto_update_enabled
-            || !selected.is_stable_standalone_release()?
+            || !selected.is_update_selection()?
             || selected.running_backend(&settings).await?.is_none()
         {
             return Ok(());
@@ -383,7 +389,7 @@ async fn run_with_http(
                 #[cfg(windows)]
                 updater.wait_for_ownership().await?;
                 if manual_handoff_pending {
-                    if !daemon.is_stable_standalone_release()? {
+                    if !daemon.is_update_selection()? {
                         if !daemon.has_latest_selection_marker() {
                             return Ok(());
                         }
@@ -516,7 +522,7 @@ async fn ensure_allowed(daemon: &Daemon, trigger: UpdateTrigger<'_>) -> Result<(
 }
 
 // Keep one listener through download, installation and restart retries.
-fn foreground_cancellation() -> Result<impl Future<Output = Option<()>>> {
+pub(crate) fn foreground_cancellation() -> Result<impl Future<Output = Option<()>>> {
     #[cfg(unix)]
     let mut terminate = signal(SignalKind::terminate())?;
     #[cfg(windows)]
@@ -546,6 +552,17 @@ async fn update_once(
             .auto_update_enabled
     {
         return Ok((UpdateLoopControl::Stop, None));
+    }
+    if let Some(source) = crate::source_update::SourceUpdate::from_environment()? {
+        let output = source.update(daemon, cancellation).await?;
+        return Ok((
+            UpdateLoopControl::Continue,
+            Some(if output.running_version.is_some() {
+                RestartIfRunningOutcome::AlreadyCurrent
+            } else {
+                RestartIfRunningOutcome::NotRunning
+            }),
+        ));
     }
     if release_selection_unstable(daemon, trigger)? {
         // An installer can be between changing current and publishing its
@@ -1038,4 +1055,42 @@ impl Signal {
         let _ = codex_app_server_transport::daemon_shutdown_signal().await;
         Some(())
     }
+}
+
+#[cfg(test)]
+pub(crate) async fn source_test_update(daemon: &Daemon, route: &str) -> Result<()> {
+    struct NeverHttp;
+    impl InstallerHttp for NeverHttp {
+        async fn get(&self, _: &str) -> Result<InstallerResponse> {
+            panic!("source routing reached stock InstallerHttp");
+        }
+    }
+    match route {
+        "cli" => {
+            CliUpdate(daemon.clone()).run_with_http(&NeverHttp).await?;
+        }
+        "manual" => {
+            manual_update::run(
+                &NeverHttp,
+                daemon,
+                std::future::pending(),
+                UpdateTrigger::Manual,
+            )
+            .await?;
+        }
+        _ => {
+            update_once(
+                &NeverHttp,
+                daemon,
+                &ExecutableIdentity {
+                    digest: [0; 32],
+                    path_digest: None,
+                },
+                std::future::pending(),
+                UpdateTrigger::Scheduled,
+            )
+            .await?;
+        }
+    }
+    Ok(())
 }
