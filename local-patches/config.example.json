@@ -27,6 +27,10 @@
       {
         "ref": "patches/0.180.0/source-daemon",
         "base": "rust-v0.180.0"
+      },
+      {
+        "ref": "patches/0.180.0/version-label",
+        "base": "rust-v0.180.0"
       }
     ],
     "bundles": [

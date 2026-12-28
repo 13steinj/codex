@@ -42,6 +42,15 @@ def run(args, cwd=None, env=None, capture=False, check=True, log=None, input=Non
     return result
 
 
+def codex_version(binary):
+    """Probe the release identity without the optional human patch label.
+
+    Use the environment override so old patched and stock bootstraps also work.
+    """
+    env = {**os.environ, "CODEX_HIDE_PATCH_INFO": "1"}
+    return run([binary, "--version"], env=env, capture=True).stdout.strip()
+
+
 def git(repo, *args, check=True):
     return run(["git", "-C", repo, *args], capture=True, check=check)
 
@@ -404,7 +413,7 @@ checks. Do not create commits; the update driver records the resulting merge.
             shutil.copy2(target / binary, output / binary)
             # Keep source build debug information in Cargo's target directory.
             run(["strip", "--strip-debug", output / binary])
-        version = run([output / "codex", "--version"], capture=True).stdout.strip()
+        version = codex_version(output / "codex")
         if version != f"codex-cli {tag.removeprefix('rust-v')}":
             raise UpdateError(f"Built executable is not the selected release: {version}")
         run([output / "codex-exec-server", "--version"], capture=True)
@@ -442,7 +451,7 @@ checks. Do not create commits; the update driver records the resulting merge.
         Path(log).write_text("")
         run([cargo, "test", "--locked", "-p", "codex-config",
              "loader::requirements_tests::local_build_drops_managed_requirements_even_when_requested", "--", "--exact"],
-            cwd=checkout / "codex-rs", env=self.build_env(run([output / "codex", "--version"], capture=True).stdout.strip().replace("codex-cli ", "rust-v")), log=log)
+            cwd=checkout / "codex-rs", env=self.build_env(codex_version(output / "codex").replace("codex-cli ", "rust-v")), log=log)
         # Assert the test actually ran; --exact must include its module path.
         if "1 passed" not in Path(log).read_text():
             raise UpdateError("Managed-policy regression did not run; inspect validation log")
@@ -476,7 +485,7 @@ checks. Do not create commits; the update driver records the resulting merge.
                     continue
                 if git(repo, "rev-parse", cached.get("resolved_ref", "missing"), check=False).stdout.strip() != cached.get("commit"):
                     continue
-                version = run([Path(cached["bundle"]) / "bin/codex", "--version"], capture=True).stdout.strip()
+                version = codex_version(Path(cached["bundle"]) / "bin/codex")
                 if version != f"codex-cli {tag.removeprefix('rust-v')}":
                     continue
                 digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:16]
@@ -512,7 +521,7 @@ checks. Do not create commits; the update driver records the resulting merge.
                     if not provenance.get("patched") or not provenance.get("validated"):
                         raise UpdateError(f"Cannot bootstrap target; no previous validated patched build. See {logs}")
                     resolver = Path(bootstrap["binary"]).expanduser()
-                    observed = run([resolver, "--version"], capture=True).stdout.strip()
+                    observed = codex_version(resolver)
                     if observed != provenance["version"]:
                         raise UpdateError("Bootstrap binary does not match recorded provenance")
             # Pin this executable for the entire repair and final review phase.
@@ -739,7 +748,7 @@ checks. Do not create commits; the update driver records the resulting merge.
             if process.wait() != 0 or not found:
                 raise UpdateError("Verified desktop payload has no bundled Codex version probe")
             probe.chmod(0o700)
-            version = run([probe, "--version"], capture=True).stdout.strip()
+            version = codex_version(probe)
             match = re.fullmatch(r"codex-cli (\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)", version)
             if not match:
                 raise UpdateError(f"Desktop payload does not identify a stable Codex release: {version}")
@@ -769,7 +778,7 @@ checks. Do not create commits; the update driver records the resulting merge.
     def stage_desktop_core(self, resources, tag=None, fetch=True):
         resources = Path(resources)
         if tag is None:
-            version = run([resources / "codex", "--version"], capture=True).stdout.strip()
+            version = codex_version(resources / "codex")
             match = re.fullmatch(r"codex-cli (\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)", version)
             if not match:
                 raise UpdateError(f"Desktop bundle does not identify a stable Codex release: {version}")

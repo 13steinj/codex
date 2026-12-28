@@ -42,6 +42,16 @@ class SourceUpdateTests(unittest.TestCase):
         self.commit(name)
         return {"ref": name, "base": "rust-v1.0.0"}
 
+    def test_version_probe_hides_label_without_using_a_new_cli_flag(self):
+        binary = self.root / "codex"
+        binary.write_text("#!/usr/bin/env python3\nimport os, sys\n"
+                          "assert sys.argv[1:] == ['--version']\n"
+                          "print('codex-cli 0.180.0' + ('' if os.environ.get('CODEX_HIDE_PATCH_INFO') == '1' else ' (13steinj patched)'))\n")
+        binary.chmod(0o755)
+        with patch.dict(os.environ, {"CODEX_HIDE_PATCH_INFO": "0"}):
+            self.assertEqual(source.codex_version(binary), "codex-cli 0.180.0")
+            self.assertEqual(os.environ["CODEX_HIDE_PATCH_INFO"], "0")
+
     def test_multiple_patch_branches_merge_without_importing_unreleased_upstream(self):
         patches = [self.make_patch("patch-one", "one", "local one\n"),
                    self.make_patch("patch-two", "two", "local two\n")]

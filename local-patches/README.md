@@ -19,9 +19,20 @@ Manual and scheduled source daemon updates use the source updater, detect
 same-version binary changes, wait for active turns, and retain rollback.
 A source frontend rejects a stock backend rather than silently using it.
 
+## Patched version label
+
+`codex --version` prints `codex-cli 0.180.0 (13steinj patched)`.
+Interactive headers, `/status`, and the human-readable `exec` banner carry the
+same label. Hide that presentation for one invocation with
+`codex --hide-patch-info --version` or `codex --hide-patch-info agents`.
+`CODEX_HIDE_PATCH_INFO=1 codex --version` (or an exported variable) also hides it.
+This only changes the displayed label; all patches remain active and structured
+build provenance remains available. Source update checks use the plain release
+version automatically.
+
 ## Patch distribution
 
-- `core.bundle` seeds five versioned CLI patch refs. It requires the upstream
+- `core.bundle` seeds six versioned CLI patch refs. It requires the upstream
   `rust-v0.180.0` commit and excludes this directory to avoid recursive bundles.
 - `wrapper.bundle` carries the complete desktop-wrapper delta as one clean
   commit on `52c01e85ed062a1faa7a0a232a64f3baebf09263`.
