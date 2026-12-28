@@ -1,9 +1,8 @@
 ---
 source: tui/src/history_cell/tests.rs
-assertion_line: 1885
 expression: rendered
 ---
 
-  >_ OpenAI Codex (vtest)
+  >_ OpenAI Codex (vtest (13steinj patched))
      /tmp/project
   permissions: YOLO mode
