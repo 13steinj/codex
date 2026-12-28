@@ -41,10 +41,15 @@ pub(super) fn try_parse_from(
             env!("CARGO_PKG_VERSION"),
             matches.get_flag("hide_patch_info"),
         );
-        return Err(clap::Error::raw(
-            clap::error::ErrorKind::DisplayVersion,
-            format!("codex-cli {version}\n"),
-        ));
+        // Use clap's version renderer, which prints to stdout without an error
+        // prefix. The short-lived version command owns this single static string.
+        let version: &'static str = Box::leak(version.into_boxed_str());
+        command = command
+            .version(version)
+            .mut_arg("version", |arg| arg.action(clap::ArgAction::Version));
+        return Err(command
+            .try_get_matches_from(["codex", "--version"])
+            .expect_err("clap renders the requested version"));
     }
     crate::queue_cmd::validate_options(&command, &matches)?;
     if supplied(&matches, "approvals_reviewer") && supplied(&matches, "auto_review") {
