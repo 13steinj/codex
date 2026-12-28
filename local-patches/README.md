@@ -102,5 +102,9 @@ select an explicit tier. Exported values override the environment file.
 The new functionality passed 7 core migration tests, 3 two-provider app-server
 integration cases, 17 scoped TUI tests, and 5 daemon source-update checks.
 The daemon integration also passed its 94-test suite; the native wrapper passed
-144 updater tests and 27 source-driver tests. Protocol fixtures and regenerated
+144 updater tests and 28 source-driver tests. Protocol fixtures and regenerated
 Python API types were checked. Source builds include the native V8 build.
+
+The version label passed 8 CLI parser tests and 42 targeted header tests.
+Production checks verified the default label, both flag orders, the environment
+variable, the `exec` banner, and the interactive header without a GUI.
