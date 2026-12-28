@@ -2,6 +2,8 @@
 
 use std::fmt;
 use std::sync::OnceLock;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 
 use codex_install_context::InstallContext;
 use semver::Version;
@@ -11,6 +13,33 @@ use sha2::Digest;
 use sha2::Sha256;
 
 static BUILD_INFO: OnceLock<BuildInfo> = OnceLock::new();
+static HIDE_PATCH_INFO: AtomicBool = AtomicBool::new(false);
+
+/// Hide the local patch label in this frontend's user-facing version output.
+/// Structured build provenance and release comparisons remain unchanged.
+pub fn set_hide_patch_info(hide: bool) {
+    HIDE_PATCH_INFO.store(hide, Ordering::Relaxed);
+}
+
+/// Format this fork's version for a header or version command.
+pub fn patched_version(version: &str) -> String {
+    patched_version_with_visibility(version, HIDE_PATCH_INFO.load(Ordering::Relaxed))
+}
+
+/// Format a version using a parsed CLI flag and the optional environment override.
+pub fn patched_version_with_visibility(version: &str, hide: bool) -> String {
+    let hide_env = std::env::var("CODEX_HIDE_PATCH_INFO").is_ok_and(|value| {
+        matches!(
+            value.to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    });
+    if hide || hide_env {
+        version.to_owned()
+    } else {
+        format!("{version} (13steinj patched)")
+    }
+}
 
 /// Initialize build information from the commit stamped into the calling executable.
 ///

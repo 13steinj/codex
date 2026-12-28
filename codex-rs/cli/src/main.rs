@@ -113,6 +113,7 @@ use codex_protocol::user_input::UserInput;
 #[clap(
     author,
     version,
+    disable_version_flag = true,
     // If a sub‑command is given, ignore requirements of the default args.
     subcommand_negates_reqs = true,
     // The executable is sometimes invoked via a platform‑specific name like
@@ -122,6 +123,14 @@ use codex_protocol::user_input::UserInput;
     override_usage = "codex [OPTIONS] [PROMPT]\n       codex [OPTIONS] <COMMAND> [ARGS]"
 )]
 struct MultitoolCli {
+    /// Print version information.
+    #[arg(long, short = 'V')]
+    version: bool,
+
+    /// Hide the local patch label in version output and headers (also CODEX_HIDE_PATCH_INFO=1).
+    #[arg(long, global = true)]
+    hide_patch_info: bool,
+
     #[clap(flatten)]
     pub config_overrides: CliConfigOverrides,
 
@@ -1133,6 +1142,7 @@ async fn dispatch_cli(
 ) -> anyhow::Result<Option<impl Future<Output = anyhow::Result<()>>>> {
     let mut cli = config_override_args::try_parse_from(std::env::args_os())
         .unwrap_or_else(|error| error.exit());
+    codex_build_info::set_hide_patch_info(cli.hide_patch_info);
     if (cli.interactive.cloud.enabled || cli.interactive.cloud.environment.is_some())
         && !matches!(
             cli.subcommand,
@@ -1158,6 +1168,8 @@ async fn dispatch_cli(
     };
     config_override_args::expand_flags(&mut cli)?;
     let MultitoolCli {
+        version: _,
+        hide_patch_info: _,
         config_overrides: mut root_config_overrides,
         feature_toggles: _,
         remote,
@@ -3032,6 +3044,7 @@ enabled = true
             subcommand,
             feature_toggles: _,
             remote: _,
+            ..
         } = cli;
         let Subcommand::Resume(ResumeCommand {
             session_id,
@@ -3065,6 +3078,7 @@ enabled = true
             subcommand,
             feature_toggles: _,
             remote: _,
+            ..
         } = cli;
         let Subcommand::Fork(ForkCommand {
             session_id,
@@ -3105,6 +3119,7 @@ enabled = true
             subcommand,
             feature_toggles: _,
             remote: _,
+            ..
         } = cli;
 
         let Subcommand::Archive(SessionArchiveCommand {

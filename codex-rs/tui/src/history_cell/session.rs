@@ -42,6 +42,7 @@ pub(crate) fn with_border_with_inner_width(
 
 /// Brand title shared by the session header and the status card; each owns its own indentation.
 pub(crate) fn codex_title(version: &str) -> Vec<Span<'static>> {
+    let version = codex_build_info::patched_version(version);
     vec![
         ">_ ".fg(accent_color()),
         "OpenAI Codex".bold(),
@@ -406,7 +407,10 @@ impl HistoryCell for SessionHeaderHistoryCell {
 
     fn raw_lines(&self) -> Vec<Line<'static>> {
         let mut lines = vec![
-            Line::from(format!("OpenAI Codex (v{})", self.version)),
+            Line::from(format!(
+                "OpenAI Codex (v{})",
+                codex_build_info::patched_version(&self.version)
+            )),
             Line::from(format!(
                 "model: {}{}",
                 self.model,
