@@ -9,6 +9,44 @@ use codex_protocol::config_types::ForcedLoginMethod;
 use pretty_assertions::assert_eq;
 
 #[test]
+fn patched_version_can_be_hidden_before_or_after_version_flag() {
+    for args in [
+        vec!["codex", "--hide-patch-info", "--version"],
+        vec!["codex", "--version", "--hide-patch-info"],
+        vec!["codex", "-V", "--hide-patch-info"],
+    ] {
+        let error = try_parse_from(args).expect_err("version exits successfully");
+        assert_eq!(error.kind(), clap::error::ErrorKind::DisplayVersion);
+        assert_eq!(
+            error.to_string(),
+            format!("codex-cli {}\n", env!("CARGO_PKG_VERSION"))
+        );
+    }
+    let error = try_parse_from(["codex", "--version"]).expect_err("version output");
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "codex-cli {}\n",
+            codex_build_info::patched_version_with_visibility(env!("CARGO_PKG_VERSION"), false)
+        )
+    );
+}
+
+#[test]
+fn hide_patch_info_is_global_and_does_not_consume_a_prompt() {
+    for args in [
+        vec!["codex", "--hide-patch-info", "agents"],
+        vec!["codex", "agents", "--hide-patch-info"],
+        vec!["codex", "exec", "--hide-patch-info", "hello"],
+    ] {
+        assert!(try_parse_from(args).expect("global flag").hide_patch_info);
+    }
+    let cli = try_parse_from(["codex", "--", "--hide-patch-info"]).expect("literal prompt");
+    assert!(!cli.hide_patch_info);
+    assert_eq!(cli.interactive.prompt.as_deref(), Some("--hide-patch-info"));
+}
+
+#[test]
 fn retired_command_names_require_an_explicit_root_prompt() {
     for name in ["cloud", "cloud-tasks", "apply", "a"] {
         for args in [
