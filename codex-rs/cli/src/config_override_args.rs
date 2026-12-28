@@ -36,6 +36,16 @@ pub(super) fn try_parse_from(
         }
     }
     let mut matches = command.try_get_matches_from_mut(&args)?;
+    if matches.get_flag("version") {
+        let version = codex_build_info::patched_version_with_visibility(
+            env!("CARGO_PKG_VERSION"),
+            matches.get_flag("hide_patch_info"),
+        );
+        return Err(clap::Error::raw(
+            clap::error::ErrorKind::DisplayVersion,
+            format!("codex-cli {version}\n"),
+        ));
+    }
     crate::queue_cmd::validate_options(&command, &matches)?;
     if supplied(&matches, "approvals_reviewer") && supplied(&matches, "auto_review") {
         return Err(command.error(
