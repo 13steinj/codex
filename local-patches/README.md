@@ -118,3 +118,4 @@ nonresponsive daemon; `codex agents --no-daemon` temporarily uses the embedded
 backend. The original trigger for the observed disconnects remains unconfirmed.
 
 The worker fix passed all 95 daemon tests; all 8 active reconnect tests passed.
+The isolated runtime check kept both PIDs unchanged across three healthy starts.
