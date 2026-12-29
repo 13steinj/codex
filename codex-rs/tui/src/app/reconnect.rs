@@ -77,7 +77,7 @@ pub(super) async fn reconnect(
     };
     // Track only the stage. Transport errors can contain endpoint credentials.
     let mut stage = "connecting to the server";
-    for (attempt, delay) in [0, 1, 2, 4]
+    for (attempt_index, delay) in [0, 1, 2, 4]
         .into_iter()
         .chain(std::iter::repeat(/*elt*/ 8))
         .enumerate()
@@ -197,7 +197,7 @@ pub(super) async fn reconnect(
                         .map(serde_json::Error::classify)
                 });
                 tracing::warn!(
-                    attempt = attempt + 1,
+                    attempt = attempt_index + 1,
                     stage,
                     ?io_error_kind,
                     ?json_error_category,
