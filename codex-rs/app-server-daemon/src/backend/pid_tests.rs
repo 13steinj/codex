@@ -353,51 +353,62 @@ async fn stale_record_cleanup_preserves_replacement_record() {
 #[cfg(unix)]
 #[tokio::test]
 async fn pid_record_captures_the_resolved_launch_binary() {
-    let temp = TempDir::new().expect("temp dir");
-    let original = temp.path().join("original-codex");
-    let replacement = temp.path().join("replacement-codex");
-    for (path, bytes) in [
-        (&original, "#!/bin/sh\nexec sleep 30\n"),
-        (&replacement, "#!/bin/sh\n# replacement\nexec sleep 30\n"),
-    ] {
-        codex_utils_cargo_bin::write_executable(path, bytes).expect("binary");
+    for updater in [false, true] {
+        let temp = TempDir::new().expect("temp dir");
+        let original = temp.path().join("original-codex");
+        let replacement = temp.path().join("replacement-codex");
+        for (path, bytes) in [
+            (&original, "#!/bin/sh\nexec sleep 30\n"),
+            (&replacement, "#!/bin/sh\n# replacement\nexec sleep 30\n"),
+        ] {
+            codex_utils_cargo_bin::write_executable(path, bytes).expect("binary");
+        }
+        let selected = temp.path().join("current-codex");
+        std::os::unix::fs::symlink(&original, &selected).expect("selected binary");
+        let backend = if updater {
+            PidBackend::new_update_loop(selected.clone(), temp.path().join("updater.pid"), None)
+        } else {
+            PidBackend::new(selected.clone(), temp.path().join("app-server.pid"), false)
+        };
+        backend.start().await.expect("start daemon");
+        let record: PidRecord =
+            serde_json::from_slice(&std::fs::read(&backend.pid_file).expect("PID record"))
+                .expect("parse PID record");
+        assert_eq!(
+            record.executable_identity,
+            Some(
+                crate::managed_install::executable_identity(&original)
+                    .await
+                    .expect("original digest")
+            )
+        );
+        assert_eq!(
+            backend
+                .running_executable_identity()
+                .await
+                .expect("running identity"),
+            record.executable_identity,
+            "a healthy updater must remain recognizable to source ownership checks"
+        );
+        assert_eq!(backend.start().await.expect("reuse running worker"), None);
+        std::fs::remove_file(&selected).expect("remove link");
+        std::os::unix::fs::symlink(&replacement, &selected).expect("retarget link");
+        assert_ne!(
+            record.executable_identity,
+            Some(
+                crate::managed_install::executable_identity(&selected)
+                    .await
+                    .expect("new digest")
+            )
+        );
+        assert_eq!(
+            serde_json::from_str::<PidRecord>(r#"{"pid":1,"processStartTime":"old"}"#)
+                .expect("legacy PID record")
+                .executable_identity,
+            None
+        );
+        backend.stop().await.expect("stop daemon");
     }
-    let selected = temp.path().join("current-codex");
-    std::os::unix::fs::symlink(&original, &selected).expect("selected binary");
-    let backend = PidBackend::new(
-        selected.clone(),
-        temp.path().join("app-server.pid"),
-        /*remote_control_enabled*/ false,
-    );
-    backend.start().await.expect("start daemon");
-    let record: PidRecord =
-        serde_json::from_slice(&std::fs::read(&backend.pid_file).expect("PID record"))
-            .expect("parse PID record");
-    assert_eq!(
-        record.executable_identity,
-        Some(
-            crate::managed_install::executable_identity(&original)
-                .await
-                .expect("original digest")
-        )
-    );
-    std::fs::remove_file(&selected).expect("remove link");
-    std::os::unix::fs::symlink(&replacement, &selected).expect("retarget link");
-    assert_ne!(
-        record.executable_identity,
-        Some(
-            crate::managed_install::executable_identity(&selected)
-                .await
-                .expect("new digest")
-        )
-    );
-    assert_eq!(
-        serde_json::from_str::<PidRecord>(r#"{"pid":1,"processStartTime":"old"}"#)
-            .expect("legacy PID record")
-            .executable_identity,
-        None
-    );
-    backend.stop().await.expect("stop daemon");
 }
 
 #[cfg(unix)]

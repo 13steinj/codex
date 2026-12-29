@@ -46,6 +46,45 @@ fn bundle(path: &Path, contents: &str) {
 
 // Environment opt-in is process-local, so these tests run in isolated children.
 #[cfg(unix)]
+#[tokio::test]
+async fn source_start_preserves_selected_worker_and_replaces_obsolete_worker() {
+    for current in [true, false] {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let selected = root.join("selected");
+        let worker_bundle = root.join("worker");
+        bundle(&selected, "current");
+        bundle(&worker_bundle, if current { "current" } else { "obsolete" });
+        let state = root.join("state");
+        std::fs::create_dir_all(&state).unwrap();
+        let daemon = Daemon {
+            caller: crate::Caller::LifecycleCommand,
+            socket_path: root.join("control.sock"),
+            pid_file: state.join(crate::DAEMON_PID_FILE_NAME),
+            update_pid_file: state.join(crate::DAEMON_UPDATE_PID_FILE_NAME),
+            operation_lock_file: state.join("daemon.lock"),
+            settings_file: state.join("settings.json"),
+            managed_codex_bin: selected.join("bin/codex"),
+        };
+        let settings = daemon.load_settings().await.unwrap();
+        let server = crate::backend::pid_backend(daemon.backend_paths(&settings));
+        server.start().await.unwrap();
+        let mut paths = daemon.backend_paths(&settings);
+        paths.codex_bin = worker_bundle.join("bin/codex");
+        let worker = crate::backend::pid_update_loop_backend(paths);
+        worker.start().await.unwrap();
+        daemon
+            .stop_obsolete_source_updaters(&settings)
+            .await
+            .unwrap();
+        assert_eq!(worker.is_starting_or_running().await.unwrap(), current);
+        assert!(server.is_starting_or_running().await.unwrap());
+        worker.stop().await.unwrap();
+        server.stop().await.unwrap();
+    }
+}
+
+#[cfg(unix)]
 #[test]
 fn source_routes_call_commands_without_stock_http_and_preserve_failure() {
     use std::os::unix::fs::{PermissionsExt, symlink};
