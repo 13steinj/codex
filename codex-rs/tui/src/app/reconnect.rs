@@ -77,7 +77,11 @@ pub(super) async fn reconnect(
     };
     // Track only the stage. Transport errors can contain endpoint credentials.
     let mut stage = "connecting to the server";
-    for delay in [0, 1, 2, 4].into_iter().chain(std::iter::repeat(/*elt*/ 8)) {
+    for (attempt, delay) in [0, 1, 2, 4]
+        .into_iter()
+        .chain(std::iter::repeat(/*elt*/ 8))
+        .enumerate()
+    {
         let attempt = async {
             tokio::time::sleep(Duration::from_secs(delay)).await;
             stage = "connecting to the server";
@@ -179,7 +183,27 @@ pub(super) async fn reconnect(
                 }
                 return Ok(connected);
             }
-            Ok(Err(_)) => {}
+            Ok(Err(error)) => {
+                // Preserve useful diagnostics without logging endpoint credentials,
+                // server response bodies, or prompts from the error message.
+                let io_error_kind = error.chain().find_map(|cause| {
+                    cause
+                        .downcast_ref::<std::io::Error>()
+                        .map(std::io::Error::kind)
+                });
+                let json_error_category = error.chain().find_map(|cause| {
+                    cause
+                        .downcast_ref::<serde_json::Error>()
+                        .map(serde_json::Error::classify)
+                });
+                tracing::warn!(
+                    attempt = attempt + 1,
+                    stage,
+                    ?io_error_kind,
+                    ?json_error_category,
+                    "automatic reconnect attempt failed"
+                );
+            }
             Err(_) => break,
         }
     }
