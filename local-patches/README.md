@@ -32,7 +32,7 @@ version automatically.
 
 ## Patch distribution
 
-- `core.bundle` seeds six versioned CLI patch refs. It requires the upstream
+- `core.bundle` seeds seven versioned CLI patch refs. It requires the upstream
   `rust-v0.180.0` commit and excludes this directory to avoid recursive bundles.
 - `wrapper.bundle` carries the complete desktop-wrapper delta as one clean
   commit on `52c01e85ed062a1faa7a0a232a64f3baebf09263`.
@@ -101,10 +101,20 @@ select an explicit tier. Exported values override the environment file.
 
 The new functionality passed 7 core migration tests, 3 two-provider app-server
 integration cases, 17 scoped TUI tests, and 5 daemon source-update checks.
-The daemon integration also passed its 94-test suite; the native wrapper passed
+The daemon integration also passed its 95-test suite; the native wrapper passed
 144 updater tests and 28 source-driver tests. Protocol fixtures and regenerated
 Python API types were checked. Source builds include the native V8 build.
 
 The version label passed 8 CLI parser tests and 42 targeted header tests.
 Production checks verified the default label, both flag orders, the environment
 variable, the `exec` banner, and the interactive header without a GUI.
+
+Source starts retain a healthy selected updater worker, including when an older
+frontend calls into the daemon. Updater PID records carry a launch fingerprint.
+Reconnect attempts record their stage and I/O/JSON categories without secrets.
+After reconnect gives up at two minutes, use Ctrl+R to retry or reopen the CLI.
+Use `codex app-server daemon version` to distinguish a failed client from a
+nonresponsive daemon; `codex agents --no-daemon` temporarily uses the embedded
+backend. The original trigger for the observed disconnects remains unconfirmed.
+
+The worker fix passed all 95 daemon tests; all 8 active reconnect tests passed.
