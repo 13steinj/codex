@@ -1105,12 +1105,23 @@ impl Daemon {
         self.stop_legacy_source_updater(settings).await?;
         let worker = backend::pid_update_loop_backend(self.backend_paths(settings));
         if worker.is_starting_or_running().await? {
-            let caller = managed_install::executable_identity(&std::env::current_exe()?).await?;
             // A source worker must never stop itself during its own update. An
-            // obsolete worker can be stopped while turns continue on app-server.
-            if worker.running_executable_identity().await?.as_ref() != Some(&caller) {
-                worker.stop().await?;
+            // older frontend must also preserve the selected release's worker.
+            if let Some(actual) = worker.running_executable_identity().await? {
+                let caller =
+                    managed_install::executable_identity(&std::env::current_exe()?).await?;
+                if actual.same_contents(&caller) {
+                    return Ok(());
+                }
+                if let Ok(selected) =
+                    managed_install::executable_identity(&self.managed_codex_bin).await
+                    && actual.same_contents(&selected)
+                {
+                    return Ok(());
+                }
             }
+            // Obsolete stock workers can be stopped without interrupting turns.
+            worker.stop().await?;
         }
         Ok(())
     }

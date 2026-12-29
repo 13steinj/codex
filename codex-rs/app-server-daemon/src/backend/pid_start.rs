@@ -121,12 +121,10 @@ impl PidBackend {
         let codex_bin = fs::canonicalize(&self.codex_bin)
             .await
             .unwrap_or_else(|_| self.codex_bin.clone());
-        let launched_identity =
-            if matches!(self.command_kind, super::PidCommandKind::AppServer { .. }) {
-                executable_identity(&codex_bin).await.ok()
-            } else {
-                None
-            };
+        // Source ownership checks apply to both the server and its updater.
+        // Omitting the updater's identity makes every healthy source start
+        // mistake the current worker for an obsolete stock installation.
+        let launched_identity = executable_identity(&codex_bin).await.ok();
         let mut command = Command::from(codex_utils_process::background_command(&codex_bin));
         let stderr_log = match self.open_stderr_log().await {
             Ok(stderr_log) => stderr_log,
